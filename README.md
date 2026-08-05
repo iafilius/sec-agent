@@ -380,7 +380,7 @@ Upgrade all active vault profile stores (`default`, `dev`, `prod`, `router-ax360
 sec migrate-v2
 
 # Bind existing vaults to a pre-existing 24-word seed phrase across all profile stores
-sec migrate-v2 --seed "[REDACTED_24_WORD_BIP39_SEED]"
+sec migrate-v2 --seed "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 ```
 
 ### Rotating 24-Word Recovery Seed Phrase
