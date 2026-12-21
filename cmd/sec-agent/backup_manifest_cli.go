@@ -143,7 +143,7 @@ func loadStealthBackupManifest(profile string, rawName string, noTrace bool) (st
 func handleStealthBackupInit(profile string, args []string) {
 	var rawName, target, localBase, remoteBase, sshKeySecret, sshPasswordKey, remoteRsync, partialDir, filePath, noProgressTimeout string
 	var port, modifyWindow, maxAttempts, timeoutSec, serverAliveInterval, serverAliveCountMax int
-	var fromStdin, sparse, noProgressTimeoutSet, isLocal, isPull bool
+	var fromStdin, sparse, noProgressTimeoutSet, isLocal, isPull, disableStatusFile bool
 	var excludes []string
 	var folders []store.BackupFolderSpec
 
@@ -167,6 +167,8 @@ func handleStealthBackupInit(profile string, args []string) {
 			fromStdin = true
 		case a == "--sparse":
 			sparse = true
+		case a == "--no-status-file":
+			disableStatusFile = true
 		case a == "--max-attempts" && i+1 < len(args):
 			ma, err := strconv.Atoi(args[i+1])
 			if err != nil || ma <= 0 {
@@ -395,6 +397,9 @@ func handleStealthBackupInit(profile string, args []string) {
 		if serverAliveCountMax > 0 {
 			manifest.ServerAliveCountMax = serverAliveCountMax
 		}
+		if disableStatusFile {
+			manifest.DisableStatusFile = true
+		}
 		if len(excludes) > 0 {
 			manifest.Excludes = append(manifest.Excludes, excludes...)
 		}
@@ -461,6 +466,7 @@ func handleStealthBackupInit(profile string, args []string) {
 			NoProgressTimeout:   noProgressTimeout,
 			ServerAliveInterval: serverAliveInterval,
 			ServerAliveCountMax: serverAliveCountMax,
+			DisableStatusFile:   disableStatusFile,
 			Excludes:            excludes,
 			Folders:             folders,
 		}
@@ -850,6 +856,11 @@ func handleStealthBackupShow(profile string, args []string) {
 		fmt.Printf("  SSH Keepalive:  interval=%ds count_max=%d\n", jobSAI, jobSAC)
 	}
 	fmt.Printf("  Excludes:       %s\n", strings.Join(manifest.Excludes, ", "))
+	if manifest.DisableStatusFile {
+		fmt.Printf("  Status Files:   disabled (--no-status-file)\n")
+	} else {
+		fmt.Printf("  Status Files:   enabled (backup_status_<slug>.json + .md)\n")
+	}
 	fmt.Printf("  Folders (%d):\n", len(manifest.Folders))
 	if len(manifest.Folders) == 0 {
 		fmt.Println("    (none configured — add with 'sec backup add-folder <name> <folder>')")

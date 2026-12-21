@@ -296,6 +296,17 @@ func runStealthBackupFolders(
 	)
 }
 
+type backupFolderOutcome struct {
+	FolderAlias string
+	Status      string
+	Succeeded   bool
+	Attempts    int
+	Stats       backupFolderRunStats
+	Err         error
+	StartedAt   time.Time
+	FinishedAt  time.Time
+}
+
 func runStealthBackupFoldersWithOutput(
 	manifest store.BackupManifest,
 	selectedFolders []store.BackupFolderSpec,
@@ -304,6 +315,19 @@ func runStealthBackupFoldersWithOutput(
 	errOut io.Writer,
 	attemptFn func(folder store.BackupFolderSpec, attempt int) (backupFolderRunStats, error),
 	reconnectFn func() error,
+) ([]string, error) {
+	return runStealthBackupFoldersWithHooks(manifest, selectedFolders, lost, out, errOut, attemptFn, reconnectFn, nil)
+}
+
+func runStealthBackupFoldersWithHooks(
+	manifest store.BackupManifest,
+	selectedFolders []store.BackupFolderSpec,
+	lost <-chan struct{},
+	out io.Writer,
+	errOut io.Writer,
+	attemptFn func(folder store.BackupFolderSpec, attempt int) (backupFolderRunStats, error),
+	reconnectFn func() error,
+	onFolderComplete func(folder store.BackupFolderSpec, outcome backupFolderOutcome),
 ) ([]string, error) {
 	if out == nil {
 		out = os.Stdout
@@ -319,6 +343,7 @@ func runStealthBackupFoldersWithOutput(
 	var failedFolders []string
 	for idx, folder := range selectedFolders {
 		folderAlias := safeFolderAlias(folder)
+		folderStart := time.Now()
 		fmt.Fprintf(out, "[%d/%d] alias=%s starting (stealth transport)...\n", idx+1, len(selectedFolders), folderAlias)
 
 		var lastErr error
@@ -362,25 +387,41 @@ func runStealthBackupFoldersWithOutput(
 			}
 		}
 
+		folderFinish := time.Now()
+		var statusLabel string
 		if succeeded {
-			statusLabel := "ok"
+			statusLabel = "ok"
 			if lastStats.Vanished {
 				statusLabel = "ok(vanished)"
 			}
 			fmt.Fprintf(out, "[%d/%d] alias=%s status=%s transferred=%d skipped_non_regular=%d exit=%d\n",
 				idx+1, len(selectedFolders), folderAlias, statusLabel, lastStats.Transferred, lastStats.SkippedNonRegular, lastStats.ExitCode)
 		} else {
-			statusLabel := "failed"
+			statusLabel = "failed"
 			if isWatchdogAbortError(lastErr) {
 				statusLabel = "failed(suspected-stall)"
 			}
 			fmt.Fprintf(errOut, "[%d/%d] alias=%s status=%s attempts=%d transferred=%d skipped_non_regular=%d exit=%d error=%v\n",
 				idx+1, len(selectedFolders), folderAlias, statusLabel, attemptsRun, lastStats.Transferred, lastStats.SkippedNonRegular, lastStats.ExitCode, lastErr)
 			failedFolders = append(failedFolders, folderAlias)
-			if isWatchdogAbortError(lastErr) {
-				fmt.Fprintf(errOut, "[✗] Aborting remaining folders in job %q after suspected stall on alias=%s.\n", manifest.Name, folderAlias)
-				break
-			}
+		}
+
+		if onFolderComplete != nil {
+			onFolderComplete(folder, backupFolderOutcome{
+				FolderAlias: folderAlias,
+				Status:      statusLabel,
+				Succeeded:   succeeded,
+				Attempts:    attemptsRun,
+				Stats:       lastStats,
+				Err:         lastErr,
+				StartedAt:   folderStart,
+				FinishedAt:  folderFinish,
+			})
+		}
+
+		if !succeeded && isWatchdogAbortError(lastErr) {
+			fmt.Fprintf(errOut, "[✗] Aborting remaining folders in job %q after suspected stall on alias=%s.\n", manifest.Name, folderAlias)
+			break
 		}
 	}
 
@@ -461,6 +502,7 @@ func executeStealthBackupRun(profile string, args []string) error {
 	dryRun := false
 	localVerbose := false
 	suggestExcludes := false
+	noStatusFile := false
 	noTrace := true
 	trustOnFirstUse := false
 	insecureHostKey := false
@@ -473,7 +515,7 @@ func executeStealthBackupRun(profile string, args []string) error {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--help" || a == "-h" {
-			fmt.Println("Usage: sec backup run <name> [<folder-filter>] [--max-attempts <n>] [--timeout <sec>] [--no-progress-timeout <dur>] [--server-alive-interval <sec>] [--server-alive-count-max <count>] [--dry-run] [--verbose] [--suggest-excludes] [--log-file <path>] [--no-trace] [--trace] [--tofu] [--insecure]")
+			fmt.Println("Usage: sec backup run <name> [<folder-filter>] [--max-attempts <n>] [--timeout <sec>] [--no-progress-timeout <dur>] [--server-alive-interval <sec>] [--server-alive-count-max <count>] [--dry-run] [--verbose] [--suggest-excludes] [--no-status-file] [--log-file <path>] [--no-trace] [--trace] [--tofu] [--insecure]")
 			return nil
 		}
 		switch {
@@ -483,6 +525,8 @@ func executeStealthBackupRun(profile string, args []string) error {
 			localVerbose = true
 		case a == "--suggest-excludes":
 			suggestExcludes = true
+		case a == "--no-status-file":
+			noStatusFile = true
 		case a == "--log-file" && i+1 < len(args):
 			logFilePath = args[i+1]
 			i++
@@ -867,6 +911,18 @@ func executeStealthBackupRun(profile string, args []string) error {
 		}
 	}
 
+	type folderRunContext struct {
+		manifest          store.BackupManifest
+		folder            store.BackupFolderSpec
+		sourcePath        string
+		sourceFSType      string
+		destDir           string
+		historyDir        string
+		destLogPath       string
+		noProgressTimeout time.Duration
+	}
+	folderContexts := make(map[string]folderRunContext, len(selectedFolders))
+
 	attemptFn := func(folder store.BackupFolderSpec, _ int) (backupFolderRunStats, error) {
 		now := time.Now()
 		dateStr := now.Format("2006-01-02")
@@ -874,8 +930,12 @@ func executeStealthBackupRun(profile string, args []string) error {
 
 		folderAlias := safeFolderAlias(folder)
 		localDir := ""
+		sourcePathForStatus := ""
 		if !isPull {
 			localDir = folder.ResolveLocalDir(expandedLocalBase)
+			sourcePathForStatus = localDir
+		} else {
+			sourcePathForStatus = folder.ResolveRemoteSource(manifest.LocalBase)
 		}
 		destDir := folder.DeriveRemoteDest(manifest.RemoteBase)
 		historyDir := folder.DeriveHistoryDir(manifest.RemoteBase, dateStr)
@@ -884,6 +944,19 @@ func executeStealthBackupRun(profile string, args []string) error {
 		folderManifest := manifest
 		folderNoProgressTimeout := effectiveNoProgressTimeout
 		srcFSType := ""
+		recordCtx := func() {
+			folderContexts[folderAlias] = folderRunContext{
+				manifest:          folderManifest,
+				folder:            folder,
+				sourcePath:        sourcePathForStatus,
+				sourceFSType:      srcFSType,
+				destDir:           destDir,
+				historyDir:        historyDir,
+				destLogPath:       destLogPath,
+				noProgressTimeout: folderNoProgressTimeout,
+			}
+		}
+		recordCtx()
 		if !isPull {
 			// #nosec G703
 			if fi, statErr := os.Stat(localDir); statErr != nil || !fi.IsDir() {
@@ -898,6 +971,7 @@ func executeStealthBackupRun(profile string, args []string) error {
 			}
 
 			srcFSType = detectFilesystemType(localDir)
+			recordCtx()
 			if isNetworkFilesystemType(srcFSType) {
 				if probeErr := probeDirectoryResponsive(localDir, networkMountPreFlightTimeout); probeErr != nil {
 					return backupFolderRunStats{ExitCode: 1}, &nonRetryableBackupError{
@@ -908,6 +982,7 @@ func executeStealthBackupRun(profile string, args []string) error {
 				folderManifest, folder, folderNoProgressTimeout, notes = applyNetworkMountSafeguards(
 					manifest, folder, srcFSType, effectiveNoProgressTimeout, noProgressExplicitlyDisabled, localIsOpenrsync,
 				)
+				recordCtx()
 				if len(notes) > 0 {
 					fmt.Fprintf(errWriter, "[i] Network mount (%s) detected for alias=%s: %s.\n", srcFSType, folderAlias, strings.Join(notes, "; "))
 				}
@@ -1166,7 +1241,78 @@ func executeStealthBackupRun(profile string, args []string) error {
 		return stats, classifyRsyncRunError(runErr, bridgeErr, folderAlias)
 	}
 
-	if _, err := runStealthBackupFoldersWithOutput(manifest, selectedFolders, lostCh, outWriter, errWriter, attemptFn, reconnectFn); err != nil {
+	localHostname, _ := os.Hostname()
+	if strings.TrimSpace(localHostname) == "" {
+		localHostname = "local"
+	}
+
+	onFolderComplete := func(folder store.BackupFolderSpec, outcome backupFolderOutcome) {
+		if dryRun || manifest.DisableStatusFile || noStatusFile {
+			return
+		}
+		ctx, ok := folderContexts[outcome.FolderAlias]
+		if !ok {
+			ctx = folderRunContext{
+				manifest:          manifest,
+				folder:            folder,
+				sourcePath:        folder.ResolveLocalDir(expandedLocalBase),
+				destDir:           folder.DeriveRemoteDest(manifest.RemoteBase),
+				historyDir:        folder.DeriveHistoryDir(manifest.RemoteBase, outcome.FinishedAt.Format("2006-01-02")),
+				destLogPath:       folder.DeriveRemoteLogPath(manifest.RemoteBase, outcome.FinishedAt.Format("2006-01-02_1504")),
+				noProgressTimeout: effectiveNoProgressTimeout,
+			}
+			if isPull {
+				ctx.sourcePath = folder.ResolveRemoteSource(manifest.LocalBase)
+			}
+		}
+
+		srcHost := localHostname
+		dstHost := ""
+		if isPull {
+			if sshCfg != nil && strings.TrimSpace(sshCfg.Host) != "" {
+				srcHost = sshCfg.Host
+			} else if strings.TrimSpace(manifest.SSHTarget) != "" {
+				srcHost = manifest.SSHTarget
+			}
+		} else if !isLocal {
+			if sshCfg != nil && strings.TrimSpace(sshCfg.Host) != "" {
+				dstHost = sshCfg.Host
+			} else if strings.TrimSpace(manifest.SSHTarget) != "" {
+				dstHost = manifest.SSHTarget
+			}
+		}
+
+		errSummary := ""
+		if outcome.Err != nil {
+			errSummary = redactBackupOutputLine(outcome.Err.Error())
+		}
+
+		persistBackupStatusFiles(backupStatusInput{
+			Manifest:          ctx.manifest,
+			Folder:            ctx.folder,
+			FolderAlias:       outcome.FolderAlias,
+			SourceHost:        srcHost,
+			SourcePath:        ctx.sourcePath,
+			SourceFSType:      ctx.sourceFSType,
+			DestHost:          dstHost,
+			DestPath:          ctx.destDir,
+			HistoryDir:        ctx.historyDir,
+			HistoryDirPattern: ctx.folder.DeriveHistoryDir(ctx.manifest.RemoteBase, "<YYYY-MM-DD>"),
+			LogFile:           ctx.destLogPath,
+			NoProgressTimeout: ctx.noProgressTimeout,
+			StartedAt:         outcome.StartedAt,
+			FinishedAt:        outcome.FinishedAt,
+			Status:            outcome.Status,
+			Succeeded:         outcome.Succeeded,
+			ExitCode:          outcome.Stats.ExitCode,
+			Attempts:          outcome.Attempts,
+			Transferred:       outcome.Stats.Transferred,
+			SkippedNonRegular: outcome.Stats.SkippedNonRegular,
+			ErrorSummary:      errSummary,
+		}, sshClient, errWriter, effectiveVerbose)
+	}
+
+	if _, err := runStealthBackupFoldersWithHooks(manifest, selectedFolders, lostCh, outWriter, errWriter, attemptFn, reconnectFn, onFolderComplete); err != nil {
 		return &stealthBackupCliError{
 			Code: "BACKUP_SYNC_FAILED",
 			Err:  err,

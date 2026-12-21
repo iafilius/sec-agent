@@ -25,12 +25,12 @@ func shellQuotePOSIX(s string) string {
 
 func printStealthBackupUsage() {
 	fmt.Println("Usage:")
-	fmt.Println("  sec backup init <name> [--file <manifest.json> | --stdin] [--local | --pull] [--target <ssh-target-or-user@host>] (--remote-base <path> | --dest-base <path>) [--local-base <path> | --source-base <path>] [--max-attempts <n>] [--timeout <sec>] [--no-progress-timeout <dur>] [--sparse] [--ssh-key-secret <vault-key>] [--ssh-password-key <vault-key>] [--port <port>] [--remote-rsync <path>] [--modify-window <sec>] [--partial-dir <dir>] [--exclude <pattern>...] [--folder <folder>...]")
+	fmt.Println("  sec backup init <name> [--file <manifest.json> | --stdin] [--local | --pull] [--target <ssh-target-or-user@host>] (--remote-base <path> | --dest-base <path>) [--local-base <path> | --source-base <path>] [--max-attempts <n>] [--timeout <sec>] [--no-progress-timeout <dur>] [--sparse] [--no-status-file] [--ssh-key-secret <vault-key>] [--ssh-password-key <vault-key>] [--port <port>] [--remote-rsync <path>] [--modify-window <sec>] [--partial-dir <dir>] [--exclude <pattern>...] [--folder <folder>...]")
 	fmt.Println("  sec backup add-folder <name> <folder> [--dest <remote-folder-name>] [--history-prefix <prefix>] [--slug <slug>] [--sparse] [--backup-dir <path>] [--log-file <path>] [--exclude <pattern>...]")
 	fmt.Println("  sec backup remove-folder <name> <folder>")
 	fmt.Println("  sec backup show <name>")
 	fmt.Println("  sec backup jobs")
-	fmt.Println("  sec backup run <name> [<folder-filter>] [--max-attempts <n>] [--timeout <sec>] [--no-progress-timeout <dur>] [--dry-run] [--verbose] [--suggest-excludes] [--log-file <path>] [--no-trace] [--trace] [--tofu] [--insecure]")
+	fmt.Println("  sec backup run <name> [<folder-filter>] [--max-attempts <n>] [--timeout <sec>] [--no-progress-timeout <dur>] [--dry-run] [--verbose] [--suggest-excludes] [--no-status-file] [--log-file <path>] [--no-trace] [--trace] [--tofu] [--insecure]")
 	fmt.Println("  sec backup batch <define|list|show|run> [<name>] [--file <manifest.json>]")
 	fmt.Println("  sec backup <export|import|list> [<file.kdbx>]")
 }
@@ -105,7 +105,7 @@ func handleStealthBackupBatch(profile string, args []string) {
 		fmt.Println("  sec backup batch list")
 		fmt.Println("  sec backup batch show <name>")
 		fmt.Println("  sec backup batch run <name> [<folder-filter>] [--max-attempts <n>] [--dry-run] [--verbose] [--log-file <path>] [--tofu]")
-		fmt.Println("  sec backup batch run <name> [<folder-filter>] [--max-attempts <n>] [--timeout <sec>] [--no-progress-timeout <dur>] [--dry-run] [--verbose] [--log-file <path>] [--tofu]")
+		fmt.Println("  sec backup batch run <name> [<folder-filter>] [--max-attempts <n>] [--timeout <sec>] [--no-progress-timeout <dur>] [--dry-run] [--verbose] [--no-status-file] [--log-file <path>] [--tofu]")
 		return
 	}
 	switch args[0] {

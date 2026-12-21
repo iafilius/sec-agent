@@ -600,3 +600,38 @@ func TestBackupManifestSSHPullTransportAndRemoteSource(t *testing.T) {
 		t.Fatalf("expected ssh-pull without ssh_target to fail validation")
 	}
 }
+
+func TestBackupManifestStatusFilePathsAndOptOut(t *testing.T) {
+	f := BackupFolderSpec{Source: "Documents - 2026"}
+	if got := f.DeriveStatusJSONPath("/Volumes/BackupDisk/HostA/"); got != "/Volumes/BackupDisk/HostA/backup_status_documents.json" {
+		t.Errorf("DeriveStatusJSONPath = %q, want /Volumes/BackupDisk/HostA/backup_status_documents.json", got)
+	}
+	if got := f.DeriveStatusMarkdownPath("/Volumes/BackupDisk/HostA"); got != "/Volumes/BackupDisk/HostA/backup_status_documents.md" {
+		t.Errorf("DeriveStatusMarkdownPath = %q, want /Volumes/BackupDisk/HostA/backup_status_documents.md", got)
+	}
+
+	// Default manifest enables status files (DisableStatusFile == false)
+	var defaultM BackupManifest
+	if err := json.Unmarshal([]byte(`{"name":"job1","transport":"local","local_base":"~","dest_base":"/Volumes/BackupDisk/HostA","folders":[{"src":"docs"}]}`), &defaultM); err != nil {
+		t.Fatalf("unmarshal default manifest: %v", err)
+	}
+	if defaultM.DisableStatusFile {
+		t.Fatalf("expected DisableStatusFile=false by default")
+	}
+
+	// Explicit disable_status_file round-trips cleanly
+	var optOutM BackupManifest
+	if err := json.Unmarshal([]byte(`{"name":"job2","transport":"local","local_base":"~","dest_base":"/Volumes/BackupDisk/HostA","disable_status_file":true,"folders":[{"src":"docs"}]}`), &optOutM); err != nil {
+		t.Fatalf("unmarshal opt-out manifest: %v", err)
+	}
+	if !optOutM.DisableStatusFile {
+		t.Fatalf("expected DisableStatusFile=true when set in JSON")
+	}
+	raw, err := json.Marshal(optOutM)
+	if err != nil {
+		t.Fatalf("marshal opt-out manifest: %v", err)
+	}
+	if !strings.Contains(string(raw), `"disable_status_file":true`) {
+		t.Errorf("expected marshaled JSON to contain disable_status_file:true, got %s", string(raw))
+	}
+}

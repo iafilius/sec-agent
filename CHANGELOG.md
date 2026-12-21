@@ -5,6 +5,15 @@ All notable changes to `sec-agent` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.24.0] - 2026-12-21
+
+### Added & Enhanced
+- **Destination Backup Status & Reconstruction Files (`backup-destination-status-files`)**:
+  - Automatically writes paired `backup_status_<slug>.json` (canonical machine-readable schema) and `backup_status_<slug>.md` (human-readable summary) at the destination base directory (`dest_base` / `remote_base`, sibling to `<dest>/`, `<Prefix>-History/<YYYY-MM-DD>`, and `rsync_<slug>_*.log`) across all three transports (`ssh` push, `local`, and `ssh-pull`).
+  - Records full non-secret reconstruction metadata: `source` (`host`, `path`, `fs_type`), `destination` (`path`, `history_dir_pattern`, `latest_history_dir`, `latest_log_file`), effective `rsync` parameters (`flags`, `includes`, merged `excludes` including defaults and auto-injected SMB excludes, `modify_window`, `partial_dir`, `sparse`, `delete`, `timeout_sec`, `no_progress_timeout`, `remote_rsync_bin`), explicit `file_handling` policy (newer/changed files moved to `<history_dir>`, deleted source files retained, `mtime` preserved), and a copy-pasteable `reconstruct_command` without stealth placeholders or credentials.
+  - Preserves `last_success` across failed or stalled runs and maintains a 5-run rolling `recent_runs` history (newest first), written atomically locally (`local` / `ssh-pull`) or over the existing in-memory Go SSH connection (`ssh` push, bounded `10s` timeout, zero local `ps aux` exposure).
+  - Enabled by default with opt-out via `--no-status-file` (CLI flag on `sec backup init` / `run` / `batch`) or `"disable_status_file": true` in the manifest, skipped on `--dry-run`, non-fatal on write errors (with redacted non-verbose warnings), and wired into Zsh, Bash, and Fish shell completions.
+
 ## [v2.23.0] - 2026-11-27
 
 ### Added & Enhanced
