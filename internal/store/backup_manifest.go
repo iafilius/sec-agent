@@ -376,6 +376,16 @@ func (f BackupFolderSpec) DeriveRemoteLogPath(remoteBase, datetimeStr string) st
 	return strings.TrimRight(remoteBase, "/") + "/rsync_" + f.DeriveSlug() + "_" + datetimeStr + ".log"
 }
 
+// DeriveStatusJSONPath returns the canonical JSON backup status file path one level higher inside remoteBase.
+func (f BackupFolderSpec) DeriveStatusJSONPath(remoteBase string) string {
+	return strings.TrimRight(remoteBase, "/") + "/backup_status_" + f.DeriveSlug() + ".json"
+}
+
+// DeriveStatusMarkdownPath returns the human-readable Markdown backup status file path one level higher inside remoteBase.
+func (f BackupFolderSpec) DeriveStatusMarkdownPath(remoteBase string) string {
+	return strings.TrimRight(remoteBase, "/") + "/backup_status_" + f.DeriveSlug() + ".md"
+}
+
 // BackupTransport identifies how a backup job transfers files ("ssh", "ssh-pull", or "local").
 type BackupTransport string
 
@@ -440,6 +450,7 @@ type BackupManifest struct {
 	ServerAliveInterval int                `json:"server_alive_interval,omitempty"`
 	ServerAliveCountMax int                `json:"server_alive_count_max,omitempty"`
 	LegacySSHOptions    string             `json:"ssh_options,omitempty"`
+	DisableStatusFile   bool               `json:"disable_status_file,omitempty"`
 	Excludes            []string           `json:"excludes,omitempty"`
 	Folders             []BackupFolderSpec `json:"folders"`
 	LegacyJobs          []BackupFolderSpec `json:"jobs,omitempty"`
