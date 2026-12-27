@@ -5,6 +5,20 @@ All notable changes to `sec-agent` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.24.1] - 2026-12-27
+
+### Documentation, Architecture & Packaging
+- **Formal ArchiMate 3.2 Architecture Suite (`docs/architecture/`)**:
+  - Replaced legacy `v1.0` design notes with `docs/architecture/ARCHITECTURE.md`, five pure-vector ArchiMate 3.2 SVG viewpoints (`diagrams/src/*.puml` -> `diagrams/svg/*.svg`), an Open Group ArchiMate 3.2 Open Exchange XML model (`model/sec-agent-archimate-3.2.xml` with 73 elements, 86 relationships, and 5 graphical views), and a print-ready Executive A4 PDF (`sec-agent-architecture.pdf` via `make docs-build`).
+  - Updated all 4 existing JSON Schemas to Draft 2020-12 (`vault_envelope`, `audit_log`, `operations_log`, `snapshot_meta`) and added `secrc.schema.json` (v1 & v2) and `backup_status.schema.json`.
+- **Streamlined `README.md`, Visual Branding & Consolidated Guides**:
+  - Redesigned `README.md` with a dark-mode Secure Enclave hero banner (`docs/assets/hero-banner.jpg`), genuine 1024×1024 PNG app icon (`assets/AppIcon.png`), flagship ArchiMate Layered SVG, WCAG-accessible Mermaid flowcharts, and a complete Documentation Hub.
+  - Consolidated overlapping guides (`workspace_and_migration_guide.md`, `security_and_comparisons.md`, unified `ROADMAP.md`), deduplicated `disaster_recovery_and_backups.md`, and standardized enterprise-friendly **Zero-Leak Encrypted Backup** / **Memory-Piped Script Execution** terminology across all public docs and models.
+- **Canonical Embedded `SKILL.md` SSOT**:
+  - Cleaned up `cmd/sec-agent/SKILL.md` (monotonic section numbering, unified exit-code contract, added `sec snapshot prune`, removed stale duplicate under `docs/skills/`) so `sec-agent skill update` distributes the refreshed `v2.24.1` operational manual.
+- **Hardened Fail-Closed Privacy Audit & Clean Public Repository**:
+  - Refactored `scripts/privacy_audit.sh` to keep private blocklist patterns strictly outside public sync while enforcing fail-closed checks on hardcoded home paths, local `file` URIs, unredacted keys, token prefixes, internal files, and stray compiled binaries.
+
 ## [v2.24.0] - 2026-12-21
 
 ### Added & Enhanced

@@ -1,8 +1,8 @@
 # sec-agent — Enterprise Architecture & Security Design
 
-**Release:** `v2.24.0` | **Platform:** macOS (Apple Silicon / Intel) | **Standard:** ArchiMate 3.2 | **License:** GPL-3.0-or-later | **Date:** December 2026
+**Release:** `v2.24.1` | **Platform:** macOS (Apple Silicon / Intel) | **Standard:** ArchiMate 3.2 | **License:** GPL-3.0-or-later | **Date:** December 2026
 
-> **Architecture Deliverables:** This document is the authoritative `v2.24.0` system architecture and threat model for `sec-agent`. Companion artifacts include five pure-vector **ArchiMate 3.2 SVG viewpoints** (`diagrams/svg/`), version-controlled **PlantUML sources** (`diagrams/src/`), an importable **Open Group ArchiMate 3.2 Open Exchange XML model** ([sec-agent-archimate-3.2.xml](model/sec-agent-archimate-3.2.xml)), an **Executive A4 PDF** ([sec-agent-architecture.pdf](sec-agent-architecture.pdf)), and synchronized **JSON Schemas** ([../schemas/](../schemas/)).
+> **Architecture Deliverables:** This document is the authoritative `v2.24.1` system architecture and threat model for `sec-agent`. Companion artifacts include five pure-vector **ArchiMate 3.2 SVG viewpoints** (`diagrams/svg/`), version-controlled **PlantUML sources** (`diagrams/src/`), an importable **Open Group ArchiMate 3.2 Open Exchange XML model** ([sec-agent-archimate-3.2.xml](model/sec-agent-archimate-3.2.xml)), an **Executive A4 PDF** ([sec-agent-architecture.pdf](sec-agent-architecture.pdf)), and synchronized **JSON Schemas** ([../schemas/](../schemas/)).
 
 ---
 

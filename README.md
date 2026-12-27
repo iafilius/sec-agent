@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Release-v2.24.0-10b981.svg?style=flat-square" alt="Release v2.24.0" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Release-v2.24.1-10b981.svg?style=flat-square" alt="Release v2.24.1" /></a>
   <a href="https://www.apple.com/macos/"><img src="https://img.shields.io/badge/Platform-macOS%20(Apple%20Silicon%20%2F%20Intel)-0ea5e9.svg?style=flat-square&logo=apple" alt="Platform macOS" /></a>
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.26-00ADD8.svg?style=flat-square&logo=go" alt="Go 1.26" /></a>
   <a href="https://developer.apple.com/documentation/security"><img src="https://img.shields.io/badge/Security-Secure%20Enclave%20%2B%20Touch%20ID-ef4444.svg?style=flat-square" alt="Security: Secure Enclave" /></a>
@@ -43,7 +43,7 @@ brew install sec-agent
 Or download the signed macOS ARM64 release archive from [GitHub Releases](https://github.com/iafilius/sec-agent/releases):
 
 ```bash
-tar -xzf sec-agent_v2.24.0_darwin_arm64.tar.gz
+tar -xzf sec-agent_v2.24.1_darwin_arm64.tar.gz
 sudo mv sec-agent /usr/local/bin/ && sudo ln -sf /usr/local/bin/sec-agent /usr/local/bin/sec
 ```
 
@@ -269,7 +269,7 @@ flowchart TD
 
 ---
 
-## ⚡ Core Capabilities (`v2.24.0`)
+## ⚡ Core Capabilities (`v2.24.1`)
 
 | Capability | Highlights | Primary Commands |
 | :--- | :--- | :--- |
@@ -305,13 +305,13 @@ For the full 7-tool breakdown, workstation RCE vs. web-server threat analysis, S
 
 ## 📚 Documentation Hub
 
-Every guide, formal architecture model, and JSON schema is kept synchronized with `v2.24.0`:
+Every guide, formal architecture model, and JSON schema is kept synchronized with `v2.24.1`:
 
 ### Architecture & Formal Models (ArchiMate 3.2)
 
 | Artifact | Description |
 | :--- | :--- |
-| 🏛️ [**Enterprise Architecture & Security Design**](docs/architecture/ARCHITECTURE.md) | Complete `v2.24.0` system design, unified threat model, IPC/GUI/backup/crypto protocols, and all 5 ArchiMate 3.2 SVG viewpoints. |
+| 🏛️ [**Enterprise Architecture & Security Design**](docs/architecture/ARCHITECTURE.md) | Complete `v2.24.1` system design, unified threat model, IPC/GUI/backup/crypto protocols, and all 5 ArchiMate 3.2 SVG viewpoints. |
 | 📄 [**Executive Architecture PDF (A4)**](docs/architecture/sec-agent-architecture.pdf) | Print-ready executive architecture document with embedded pure-vector ArchiMate 3.2 diagrams. |
 | 🧩 [**ArchiMate 3.2 Open Exchange XML**](docs/architecture/model/sec-agent-archimate-3.2.xml) | Standards-compliant Open Group Exchange XML (all elements, relationships, and 5 graphical views for direct import into Archi). |
 | 📐 [**ArchiMate PlantUML Sources & SVGs**](docs/architecture/diagrams/src/) | Editable `.puml` sources (`01`–`05`) and compiled pure-vector SVGs in [docs/architecture/diagrams/svg/](docs/architecture/diagrams/svg/). |
@@ -320,7 +320,7 @@ Every guide, formal architecture model, and JSON schema is kept synchronized wit
 
 | Guide | Audience & Scope |
 | :--- | :--- |
-| 📘 [**User Guide (`v2.24.0`)**](docs/user_guide.md) | End-to-end handbook: onboarding, profiles, `.secrc` v2, CRUD, `sec run`/`exec`/`ssh`/`backup`, `sec scan`, `sec gui`, leases, and snapshots. |
+| 📘 [**User Guide (`v2.24.1`)**](docs/user_guide.md) | End-to-end handbook: onboarding, profiles, `.secrc` v2, CRUD, `sec run`/`exec`/`ssh`/`backup`, `sec scan`, `sec gui`, leases, and snapshots. |
 | ⚙️ [**Operations & Parameter Manual**](docs/operations_and_parameter_guide.md) | Complete CLI command & flag matrix, environment variable catalog, exit-code contract, and numbered operator runbooks. |
 | 🛟 [**Disaster Recovery & Backups**](docs/disaster_recovery_and_backups.md) | BIP39 Slot 1 recovery, 25-snapshot retention/pruning, KeePassXC `.kdbx` roundtrip, and 3-mode zero-leak encrypted backup + `backup_status` reconstruction. |
 | 🔁 [**Vault Transfer Guide**](docs/vault_transfer_guide.md) | Step-by-step encrypted vault migration between macOS devices via Slot 1 recovery and automatic Touch ID re-enrollment. |
@@ -328,7 +328,7 @@ Every guide, formal architecture model, and JSON schema is kept synchronized wit
 | ⚖️ [**Security & Comparisons**](docs/security_and_comparisons.md) | Deep comparison against 7 secret management approaches, workstation RCE threat analysis, SWOT, and security FAQ. |
 | 🗺️ [**Product Roadmap**](docs/ROADMAP.md) | Shipped `v2.x` milestones and upcoming phases including Zero-ENV Direct-to-RAM SDKs (Go, Node, Python, Rust) and PQC readiness. |
 | 🤖 [**AI Agent Skill (`SKILL.md` SSOT)**](cmd/sec-agent/SKILL.md) | Canonical embedded operational manual installed via `sec-agent skill install / update`. |
-| 📋 [**Changelog**](CHANGELOG.md) | Full release history through `v2.24.0`. |
+| 📋 [**Changelog**](CHANGELOG.md) | Full release history through `v2.24.1`. |
 
 ### JSON Data Schemas (`docs/schemas/`)
 

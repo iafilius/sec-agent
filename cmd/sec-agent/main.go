@@ -42,7 +42,7 @@ var (
 	daemonIPCDeadline = 10 * time.Second
 )
 var (
-	Version   = "v2.21.0"
+	Version   = "v2.24.1"
 	BuildDate = "unknown"
 )
 

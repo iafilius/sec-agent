@@ -1,4 +1,4 @@
-# Enclave Session Agent (`sec-agent`) — User Guide (v2.24.0)
+# Enclave Session Agent (`sec-agent`) — User Guide (v2.24.1)
 
 `sec-agent` (invoked via `sec-agent` or its short shell alias `sec`) is a 100% offline, local secrets manager for macOS developer workstations. It combines Apple Secure Enclave Touch ID enforcement, an encrypted AES-256-GCM Dual-Slot vault, a memory-isolated session daemon, a pure-Go SSH client, and a zero-leak encrypted backup and memory-piped execution engine—eliminating plaintext `.env` files and protecting credentials against supply-chain dependency RCE, terminal hijacking, and process-table leakage.
 
@@ -105,10 +105,10 @@ brew update && brew upgrade sec-agent && sec-agent skill update
 
 ### 2.2. Pre-Built Release Archive
 
-Download the macOS Hardened Runtime signed archive for `v2.24.0` from [GitHub Releases](https://github.com/iafilius/sec-agent/releases/latest):
+Download the macOS Hardened Runtime signed archive for `v2.24.1` from [GitHub Releases](https://github.com/iafilius/sec-agent/releases/latest):
 
 ```bash
-tar -xzf sec-agent_v2.24.0_darwin_arm64.tar.gz
+tar -xzf sec-agent_v2.24.1_darwin_arm64.tar.gz
 sudo mv sec-agent /usr/local/bin/
 ```
 

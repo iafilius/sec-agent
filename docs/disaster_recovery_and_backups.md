@@ -1,4 +1,4 @@
-# Disaster Recovery, Vault Snapshots & Zero-Leak Encrypted Backups (v2.24.0)
+# Disaster Recovery, Vault Snapshots & Zero-Leak Encrypted Backups (v2.24.1)
 
 This handbook covers all four durability and recovery layers in `sec-agent` (alias `sec`): Dual-Slot BIP39 vault recovery, automatic 25-snapshot point-in-time rollbacks, portable KeePassXC (`.kdbx`) exports/imports, and the `v2.24.0` 3-mode zero-leak encrypted `rsync` backup engine with destination reconstruction files.
 

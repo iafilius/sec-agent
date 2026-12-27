@@ -1,12 +1,12 @@
 ---
 name: sec-agent-integration
 description: Use the sec-agent CLI utility to start background daemons, store secrets, run applications in isolated environments, migrate dotenv files, install AI skills, inspect snapshots, and manage backups.
-version: v2.24.0
+version: v2.24.1
 ---
 
-# sec-agent Secrets Management Integration (v2.24.0)
+# sec-agent Secrets Management Integration (v2.24.1)
 
-This skill enables AI coding agents and autonomous assistants to use the `sec-agent` CLI tool (`v2.24.0`, alias `sec`) to securely retrieve credentials, run application build/test/terraform pipelines in isolated process environments, migrate dotenv configuration files, install integration skills across IDEs, inspect and prune point-in-time snapshots (`sec snapshot`), execute minimal-footprint SSH, memory-piped scripts, and zero-leak encrypted backups, and manage KeePassXC `.kdbx` backups on macOS.
+This skill enables AI coding agents and autonomous assistants to use the `sec-agent` CLI tool (`v2.24.1`, alias `sec`) to securely retrieve credentials, run application build/test/terraform pipelines in isolated process environments, migrate dotenv configuration files, install integration skills across IDEs, inspect and prune point-in-time snapshots (`sec snapshot`), execute minimal-footprint SSH, memory-piped scripts, and zero-leak encrypted backups, and manage KeePassXC `.kdbx` backups on macOS.
 
 ---
 
@@ -103,7 +103,7 @@ When `sec-agent` is updated on the workstation (e.g. via Homebrew or source rebu
 **CRITICAL RULE FOR AI ASSISTANTS**:
 1. **Dynamic Version Drift Detection**: When executing `sec status`, `sec status --quick`, or any CLI command, if the CLI output indicates:
    * An advisory upgrade notice (`[sec-agent] 💡 Active workspace AI skill instructions trail CLI version ... Run 'sec-agent skill update' to refresh.`), or
-   * A CLI version newer than this document's declared version (`v2.24.0`),
+   * A CLI version newer than this document's declared version (`v2.24.1`),
 2. **Immediate Update & Re-Read Obligation**:
    * Execute `sec-agent skill update` to refresh installed skills to the latest binary version.
    * Then **IMMEDIATELY INVOKE your file viewing tool** (e.g. `view_file`) on the installed skill path (such as `.agents/skills/sec-agent-integration/SKILL.md` or `~/.gemini/config/skills/sec-agent-integration/SKILL.md`) before taking further action. This purges stale cached instructions from the LLM conversation context and equips the agent with new commands, flags, and security rules.

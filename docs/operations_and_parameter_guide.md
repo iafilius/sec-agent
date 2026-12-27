@@ -1,4 +1,4 @@
-# Enclave Session Agent (`sec-agent`) — Operations & Parameter Guide (v2.24.0)
+# Enclave Session Agent (`sec-agent`) — Operations & Parameter Guide (v2.24.1)
 
 This manual is the authoritative CLI command matrix, flag reference, environment variable catalog, exit code contract, and operator runbook for `sec-agent` (alias `sec`). Every command and flag is verified directly against `cmd/sec-agent/registry.go` and `cmd/sec-agent/main.go`.
 
