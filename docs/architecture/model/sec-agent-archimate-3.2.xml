@@ -1,0 +1,938 @@
+<?xml version="1.0" encoding="utf-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.opengroup.org/xsd/archimate/3.0/ http://www.opengroup.org/xsd/archimate/3.1/archimate3_Diagram.xsd" identifier="id-model-sec-agent-v2-24-0">
+  <name xml:lang="en">sec-agent v2.24.0 Enterprise Security Architecture</name>
+  <documentation xml:lang="en">Complete ArchiMate 3.2 Open Exchange model for sec-agent v2.24.0 (macOS Enclave-Bound Session Agent) covering Motivation &amp; Threat Model, Layered System Architecture, IPC &amp; Loopback Web GUI Cooperation, Zero-Leak Encrypted Backup Topology, and Cryptographic Data Architecture.</documentation>
+  <elements>
+    <element identifier="id-elem-drv-zero-exp" xsi:type="Driver">
+      <name xml:lang="en">Zero-Exposure Secret Management</name>
+      <documentation xml:lang="en">Eliminate plaintext secrets on disk, in environment files, shell history, and clipboard buffers across developer and AI workflows.</documentation>
+    </element>
+    <element identifier="id-elem-drv-hw-trust" xsi:type="Driver">
+      <name xml:lang="en">Hardware-Bound Cryptographic Trust</name>
+      <documentation xml:lang="en">Anchor vault master key custody to Apple Silicon Secure Enclave biometrics (kSecAccessControlBiometryCurrentSet) with offline BIP39 disaster recovery.</documentation>
+    </element>
+    <element identifier="id-elem-drv-ai-cont" xsi:type="Driver">
+      <name xml:lang="en">Unattended AI Agent Session Continuity</name>
+      <documentation xml:lang="en">Enable long-running IDE and AI agent workflows to consume credentials reliably without mid-task biometric stalls or raw secret leakage.</documentation>
+    </element>
+    <element identifier="id-elem-drv-zeroleak" xsi:type="Driver">
+      <name xml:lang="en">Zero-Leak Execution &amp; Credential Hygiene</name>
+      <documentation xml:lang="en">Minimize process-table (ps aux), filesystem, known_hosts, and audit-log footprints during sensitive remote executions and backups.</documentation>
+    </element>
+    <element identifier="id-elem-t1-rce" xsi:type="Assessment">
+      <name xml:lang="en">T1: Workstation RCE &amp; Process Memory Scraping</name>
+      <documentation xml:lang="en">Malicious local code or compromised developer dependencies attempting to read plaintext credentials from disk, environment, or daemon memory.</documentation>
+    </element>
+    <element identifier="id-elem-t2-bio" xsi:type="Assessment">
+      <name xml:lang="en">T2: Rogue Admin Biometric Tampering</name>
+      <documentation xml:lang="en">An attacker with physical or administrative access enrolling a new fingerprint to bypass Touch ID protection.</documentation>
+    </element>
+    <element identifier="id-elem-t3-hijack" xsi:type="Assessment">
+      <name xml:lang="en">T3: Remote SSH / VNC Session Hijacking</name>
+      <documentation xml:lang="en">Remote attacker attaching via SSH, screensharingd, or AppleVNCServer to abuse an already-unlocked daemon session.</documentation>
+    </element>
+    <element identifier="id-elem-t4-argv" xsi:type="Assessment">
+      <name xml:lang="en">T4: Process Table (ps) &amp; Shell History Leakage</name>
+      <documentation xml:lang="en">Local observers, telemetry agents, or shell history files capturing secret names, remote hostnames, or flags passed on argv.</documentation>
+    </element>
+    <element identifier="id-elem-t5-stub" xsi:type="Assessment">
+      <name xml:lang="en">T5: Unmounted /Volumes Stub Directory Write</name>
+      <documentation xml:lang="en">Automated local backups writing gigabytes into an unmounted /Volumes/&lt;Drive&gt; stub directory on the macOS boot volume.</documentation>
+    </element>
+    <element identifier="id-elem-t6-disk" xsi:type="Assessment">
+      <name xml:lang="en">T6: Stolen Laptop / Offline Disk Theft</name>
+      <documentation xml:lang="en">Physical theft or offline image extraction of ~/.config/sec-agent/secrets*.enc vault databases.</documentation>
+    </element>
+    <element identifier="id-elem-p1-bio" xsi:type="Principle">
+      <name xml:lang="en">P1: Biometry-Current-Set Hardware Seal</name>
+      <documentation xml:lang="en">Bind Slot 0 Keychain items with kSecAccessControlBiometryCurrentSet so biometric enrollment changes cryptographically invalidate the Keychain key.</documentation>
+    </element>
+    <element identifier="id-elem-p2-mem" xsi:type="Principle">
+      <name xml:lang="en">P2: Zero-Plaintext-on-Disk &amp; RAM-Only Sessions</name>
+      <documentation xml:lang="en">Hold decrypted vault entries and session tokens exclusively in process RAM with zero disk token files and bounded TTL/grace auto-wipe.</documentation>
+    </element>
+    <element identifier="id-elem-p3-fail" xsi:type="Principle">
+      <name xml:lang="en">P3: Fail-Closed Peer, Hijack &amp; Mount Guards</name>
+      <documentation xml:lang="en">Verify caller PID via LOCAL_PEERPID, wipe RAM immediately on hijack detection, and fail closed on unmounted /Volumes Fsid or concurrent locks.</documentation>
+    </element>
+    <element identifier="id-elem-p4-min" xsi:type="Principle">
+      <name xml:lang="en">P4: Minimal Subprocess &amp; NoTrace Audit Footprint</name>
+      <documentation xml:lang="en">Prefer native Go SSH over external binaries; pass parameters via env/pipes/FD3 and propagate NoTrace across all auxiliary IPC calls.</documentation>
+    </element>
+    <element identifier="id-elem-r1-ram" xsi:type="Requirement">
+      <name xml:lang="en">R1: RAM Vault Cache, Zero-Disk Tokens &amp; TTL</name>
+      <documentation xml:lang="en">Daemon maintains decrypted store only in RAM, purges legacy disk token files, enforces hard TTL + sliding grace window, and supports hot-reload via kernel pipe.</documentation>
+    </element>
+    <element identifier="id-elem-r2-peer" xsi:type="Requirement">
+      <name xml:lang="en">R2: LOCAL_PEERPID &amp; Anti-Hijack Auto-Wipe</name>
+      <documentation xml:lang="en">Every Unix socket connection resolves peer PID via SOL_LOCAL/LOCAL_PEERPID and checks screensharingd, AppleVNCServer, SSH_* env vars, and sshd ancestry.</documentation>
+    </element>
+    <element identifier="id-elem-r3-dual" xsi:type="Requirement">
+      <name xml:lang="en">R3: Dual-Slot AES-256-GCM + BIP39/Argon2id Recovery</name>
+      <documentation xml:lang="en">VaultEnvelope v2.0 pairs AES-256-GCM encrypted payload with Slot 0 Secure Enclave master key and Slot 1 24-word BIP39/Argon2id wrapped recovery key.</documentation>
+    </element>
+    <element identifier="id-elem-r4-opaque" xsi:type="Requirement">
+      <name xml:lang="en">R4: Opaque CLI Dispatch &amp; NoTrace Suppression</name>
+      <documentation xml:lang="en">Support sec - (stdin) and sec --cmd-fd N opaque command dispatch with 64 KiB cap/zeroing, and end-to-end IPCRequest.NoTrace audit suppression.</documentation>
+    </element>
+    <element identifier="id-elem-r5-guard" xsi:type="Requirement">
+      <name xml:lang="en">R5: statfs Fsid Mount &amp; flock+boottime Guard</name>
+      <documentation xml:lang="en">Prevent boot-drive stub writes via unix.Statfs Fsid comparison, probe SMB/NFS responsiveness, and block overlapping backup runs with flock + kern.boottime.</documentation>
+    </element>
+    <element identifier="id-elem-act-dev" xsi:type="BusinessActor">
+      <name xml:lang="en">Developer / Console Operator</name>
+      <documentation xml:lang="en">Human macOS workstation operator authorizing Touch ID prompts, managing multi-environment vaults, and running interactive workflows.</documentation>
+    </element>
+    <element identifier="id-elem-act-ai" xsi:type="BusinessActor">
+      <name xml:lang="en">Autonomous AI Agent / IDE</name>
+      <documentation xml:lang="en">Coding assistant or IDE runner invoking sec status, sec open, sec exec, and sec ssh without ever exposing plaintext credentials in chat context.</documentation>
+    </element>
+    <element identifier="id-elem-act-cron" xsi:type="BusinessActor">
+      <name xml:lang="en">Scheduled Job (launchd / cron)</name>
+      <documentation xml:lang="en">Automated macOS launchd or cron scheduler invoking zero-leak encrypted backups and health checks under overlap and mount guards.</documentation>
+    </element>
+    <element identifier="id-elem-bsvc-access" xsi:type="BusinessService">
+      <name xml:lang="en">Interactive Secret Access &amp; Vault Inspection</name>
+      <documentation xml:lang="en">Provides profile-scoped secret CRUD, versioning, rollback, snapshots, and single-tab loopback Web GUI inspection.</documentation>
+    </element>
+    <element identifier="id-elem-bsvc-exec" xsi:type="BusinessService">
+      <name xml:lang="en">Zero-Leak Command &amp; SSH Execution</name>
+      <documentation xml:lang="en">Injects secrets in-memory into child processes (sec exec), streams redactions, and establishes native Go SSH sessions without disk keys.</documentation>
+    </element>
+    <element identifier="id-elem-bsvc-backup" xsi:type="BusinessService">
+      <name xml:lang="en">Zero-Leak Encrypted Backup &amp; Recovery</name>
+      <documentation xml:lang="en">Synchronizes directories across ssh, local, and ssh-pull transports with zero argv credential exposure and dual-slot BIP39 vault disaster recovery.</documentation>
+    </element>
+    <element identifier="id-elem-app-cli" xsi:type="ApplicationComponent">
+      <name xml:lang="en">CLI &amp; Opaque Dispatcher (sec / sec-agent)</name>
+      <documentation xml:lang="en">Primary Go CLI binary supporting opaque stdin ('sec -') and inherited file-descriptor ('sec --cmd-fd N') command vectors with 64 KiB cap and buffer zeroing.</documentation>
+    </element>
+    <element identifier="id-elem-app-gui" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Hardened Loopback Web GUI (127.0.0.1:9876)</name>
+      <documentation xml:lang="en">Local HTTP/JSON REST Vault Inspector (no WebSockets) bound strictly to loopback with Host/Origin/Sec-Fetch-Site checks, single-use gui_token, and single-tab X-Tab-ID lease.</documentation>
+    </element>
+    <element identifier="id-elem-app-daemon" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Enclave Session Daemon (Per-Profile)</name>
+      <documentation xml:lang="en">Background per-profile IPC daemon managing in-memory RAM vault cache, 22 IPCAction commands, LOCAL_PEERPID anti-hijack guard, TTL/grace expiry, and kernel-pipe hot-reload.</documentation>
+    </element>
+    <element identifier="id-elem-app-vault" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Vault &amp; Crypto Engine (AES-256-GCM / Argon2id)</name>
+      <documentation xml:lang="en">Handles v2.0 VaultEnvelope framing, defensive nested-envelope peeling, AES-256-GCM payload encryption, BIP39/Argon2id Slot 1 key wrapping, atomic writes, and 25-retention snapshots.</documentation>
+    </element>
+    <element identifier="id-elem-app-bio" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Biometrics &amp; Keychain Bridge (CGO / LocalAuth)</name>
+      <documentation xml:lang="en">Bridges Go runtime to macOS Security.framework and LocalAuthentication for Touch ID prompts, Slot 0 kSecAccessControlBiometryCurrentSet sealing, and auto-reseal on upgrade.</documentation>
+    </element>
+    <element identifier="id-elem-app-ssh" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Native SSH &amp; Memory-Piped Exec Engine</name>
+      <documentation xml:lang="en">Pure-Go SSH client (golang.org/x/crypto/ssh) and memory-piped command runner supporting in-memory key/password auth, vault-backed host key pinning, and NoTrace IPC propagation.</documentation>
+    </element>
+    <element identifier="id-elem-app-backup" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Zero-Leak Backup &amp; Watchdog Engine</name>
+      <documentation xml:lang="en">Executes ssh push, local volume, and ssh-pull backups with atomic flock+boottime overlap guard, statfs Fsid mount guard, SMB read probe, no-progress watchdog, and zero-secret status output.</documentation>
+    </element>
+    <element identifier="id-elem-app-scan" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Workspace Scanner &amp; Git Pre-Commit Hook</name>
+      <documentation xml:lang="en">Scans repositories for accidental secret leakage and blocks commits containing high-entropy or vaulted credentials.</documentation>
+    </element>
+    <element identifier="id-elem-browser-spa" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Local Browser SPA (Single-Tab Inspector)</name>
+      <documentation xml:lang="en">Browser client communicating strictly via HTTP/JSON REST with sec_gui_auth HttpOnly cookie and 6-second /api/heartbeat polling.</documentation>
+    </element>
+    <element identifier="id-elem-gui-api" xsi:type="ApplicationInterface">
+      <name xml:lang="en">Loopback HTTP/JSON REST Interface</name>
+      <documentation xml:lang="en">Exposes /api/status, /api/unlock, /api/secrets, /api/databases, /api/heartbeat, and /api/shutdown over 127.0.0.1:9876 (no WebSockets).</documentation>
+    </element>
+    <element identifier="id-elem-gui-mw" xsi:type="ApplicationComponent">
+      <name xml:lang="en">GUI Security Middleware (Anti-DNS-Rebinding)</name>
+      <documentation xml:lang="en">Validates Host (127.0.0.1/localhost), Origin, and Sec-Fetch-Site (same-origin/none) headers before processing any GUI request.</documentation>
+    </element>
+    <element identifier="id-elem-gui-auth" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Single-Use Launch Auth &amp; Cookie Issuer</name>
+      <documentation xml:lang="en">Consumes one-time ?gui_token= query parameter and issues HttpOnly; SameSite=Strict cookie sec_gui_auth.</documentation>
+    </element>
+    <element identifier="id-elem-gui-tab" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Single-Tab Lease Guard (X-Tab-ID + 6s TTL)</name>
+      <documentation xml:lang="en">Enforces exclusive single-tab inspector access using X-Tab-ID header with automatic 6-second heartbeat expiration.</documentation>
+    </element>
+    <element identifier="id-elem-ipc-iface" xsi:type="ApplicationInterface">
+      <name xml:lang="en">Per-Profile Unix Socket IPC Interface</name>
+      <documentation xml:lang="en">Owner-only (chmod 0600) Unix domain socket ~/.config/sec-agent/sec-agent_&lt;profile&gt;.sock protected by advisory flock.</documentation>
+    </element>
+    <element identifier="id-elem-d-hijack" xsi:type="ApplicationComponent">
+      <name xml:lang="en">LOCAL_PEERPID &amp; Anti-Hijack Guard</name>
+      <documentation xml:lang="en">Resolves client PID via getsockopt(SOL_LOCAL, LOCAL_PEERPID); inspects screensharingd, AppleVNCServer, SSH_* env, and sshd ancestry; wipes RAM and logs HIJACK_DENIED on match.</documentation>
+    </element>
+    <element identifier="id-elem-d-cache" xsi:type="ApplicationComponent">
+      <name xml:lang="en">RAM Vault Cache &amp; TTL / Sliding Grace Engine</name>
+      <documentation xml:lang="en">Stores 32-byte masterKey and EncryptedStore in memory, slides hard TTL on grace-window activity, and zeroes memory on lock/expiry.</documentation>
+    </element>
+    <element identifier="id-elem-d-reexec" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Zero-Downtime Hot-Reload Controller</name>
+      <documentation xml:lang="en">Transfers DaemonStatePayload across kernel pipe (SEC_REEXEC_FD, SEC_REEXEC_ACK_FD, and --cmd-fd) to replacement binary without prompting Touch ID.</documentation>
+    </element>
+    <element identifier="id-elem-d-policy" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Lease Issuer, Prod Confirm &amp; Extend Engine</name>
+      <documentation xml:lang="en">Handles IPCActionLease, IPCActionConfirmProd production safety confirmation, and IPCActionExtend in-memory TTL renewal across 22 IPCAction commands.</documentation>
+    </element>
+    <element identifier="id-elem-d-audit" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Audit &amp; NoTrace Controller</name>
+      <documentation xml:lang="en">Writes 13 strongly-typed AuditEventAction records to audit.log (never plaintext values) and suppresses writes when IPCRequest.NoTrace is true.</documentation>
+    </element>
+    <element identifier="id-elem-bk-guard" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Atomic Overlap Guard (flock + kern.boottime)</name>
+      <documentation xml:lang="en">Prevents concurrent runs per (profile, job) via exclusive non-blocking flock and reboot/PID-reuse validation using kern.boottime and kern.proc.pid.</documentation>
+    </element>
+    <element identifier="id-elem-bk-mount" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Mount &amp; Network FS Guard (statfs + SMB Probe)</name>
+      <documentation xml:lang="en">Verifies /Volumes/&lt;Mount&gt; has distinct unix.Statfs Fsid from /Volumes and probes SMB/NFS directories with a 5-second read timeout.</documentation>
+    </element>
+    <element identifier="id-elem-bk-watch" xsi:type="ApplicationComponent">
+      <name xml:lang="en">No-Progress Watchdog &amp; Retry Controller</name>
+      <documentation xml:lang="en">Detects stalled rsync transfers (default 15m on SMB/NFS) and executes bounded retries with SSH reconnection.</documentation>
+    </element>
+    <element identifier="id-elem-bk-bridge" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Pure-Go SSH &amp; sec ssh-stdio Socket Bridge</name>
+      <documentation xml:lang="en">Provides RSYNC_RSH='sec ssh-stdio' over an ephemeral Unix socket to tunnel rsync over an in-memory authenticated golang.org/x/crypto/ssh session.</documentation>
+    </element>
+    <element identifier="id-elem-do-slot1" xsi:type="DataObject">
+      <name xml:lang="en">Slot 1 Header (BIP39 / Argon2id Wrapped Key)</name>
+      <documentation xml:lang="en">Contains 16-byte random argon2_salt and AES-256-GCM wrapped 32-byte masterKey derived from a 24-word BIP39 mnemonic.</documentation>
+    </element>
+    <element identifier="id-elem-do-env-outer" xsi:type="DataObject">
+      <name xml:lang="en">VaultEnvelope v2.0 Unencrypted Outer Header</name>
+      <documentation xml:lang="en">JSON outer envelope holding schema_version ('2.0'), upgraded_at, optional unencrypted summary, master_key_sha256 (16 hex), and optional slot1.</documentation>
+    </element>
+    <element identifier="id-elem-do-env-payload" xsi:type="DataObject">
+      <name xml:lang="en">Encrypted Ciphertext Payload (AES-256-GCM)</name>
+      <documentation xml:lang="en">Base64-encoded 12-byte random nonce prepended to AES-256-GCM(masterKey, JSON(EncryptedStore)).</documentation>
+    </element>
+    <element identifier="id-elem-do-store" xsi:type="DataObject">
+      <name xml:lang="en">EncryptedStore (In-Memory Map)</name>
+      <documentation xml:lang="en">Root decrypted domain map[SecretKey]SecretEntry held exclusively in daemon RAM while unlocked.</documentation>
+    </element>
+    <element identifier="id-elem-do-entry" xsi:type="DataObject">
+      <name xml:lang="en">SecretEntry (Two-Tier Metadata &amp; Soft-Delete)</name>
+      <documentation xml:lang="en">Contains Value, Comment, Description, Notes, Metadata map, Created, LastModified, LastAccessed, AccessCount, Expires, Version, and DeletedAt.</documentation>
+    </element>
+    <element identifier="id-elem-do-hist" xsi:type="DataObject">
+      <name xml:lang="en">SecretVersion History[]</name>
+      <documentation xml:lang="en">Immutable historical snapshots of prior secret values, comments, descriptions, notes, and metadata supporting version rollback.</documentation>
+    </element>
+    <element identifier="id-elem-do-bkm" xsi:type="DataObject">
+      <name xml:lang="en">BackupManifest (backup/&lt;job&gt;)</name>
+      <documentation xml:lang="en">Vault-stored JSON manifest defining transport (ssh/ssh-pull/local), ssh_target, bases, folders[], excludes[], timeouts, and watchdog settings.</documentation>
+    </element>
+    <element identifier="id-elem-tech-enclave" xsi:type="Device">
+      <name xml:lang="en">Apple Silicon Secure Enclave</name>
+      <documentation xml:lang="en">Hardware cryptographic coprocessor enforcing biometric authentication and hardware-sealed key protection.</documentation>
+    </element>
+    <element identifier="id-elem-tech-keychain" xsi:type="SystemSoftware">
+      <name xml:lang="en">macOS Keychain &amp; LocalAuthentication</name>
+      <documentation xml:lang="en">OS credential store hosting Slot 0 master key under kSecAccessControlBiometryCurrentSet ACL and driving native Touch ID dialogs.</documentation>
+    </element>
+    <element identifier="id-elem-tech-runtime" xsi:type="SystemSoftware">
+      <name xml:lang="en">macOS Hardened Runtime &amp; SIP / madvise</name>
+      <documentation xml:lang="en">Blocks unauthorized debugger/ptrace attachment and isolates daemon process memory.</documentation>
+    </element>
+    <element identifier="id-elem-tech-sock" xsi:type="CommunicationNetwork">
+      <name xml:lang="en">Unix Domain Socket (0600 + LOCAL_PEERPID)</name>
+      <documentation xml:lang="en">Local kernel IPC channel with owner-only filesystem permissions and kernel-verified peer process identity.</documentation>
+    </element>
+    <element identifier="id-elem-tech-cfg" xsi:type="Artifact">
+      <name xml:lang="en">Local Vault Directory (~/.config/sec-agent/)</name>
+      <documentation xml:lang="en">0700 user configuration directory containing 0600 encrypted vaults, sockets, locks, snapshots, and logs.</documentation>
+    </element>
+    <element identifier="id-elem-tech-remote" xsi:type="Node">
+      <name xml:lang="en">Remote SSH / NAS &amp; /Volumes Storage</name>
+      <documentation xml:lang="en">External backup destinations and remote servers accessed via native Go SSH or verified mounted volumes.</documentation>
+    </element>
+    <element identifier="id-elem-tech-mac-host" xsi:type="Node">
+      <name xml:lang="en">macOS Workstation (Apple Silicon Host)</name>
+      <documentation xml:lang="en">Primary execution host running sec-agent CLI, per-profile daemons, loopback GUI, and zero-leak encrypted backup subprocesses.</documentation>
+    </element>
+    <element identifier="id-elem-tech-rsync" xsi:type="SystemSoftware">
+      <name xml:lang="en">Local rsync Subprocess (Minimal argv)</name>
+      <documentation xml:lang="en">Invoked with cmd.Dir=src, RSYNC_RSH, RSYNC_PARTIAL_DIR, --exclude-from=/dev/fd/3, --modify-window=N, and opaque placeholders '-rtvP . s:t'.</documentation>
+    </element>
+    <element identifier="id-elem-tech-stage" xsi:type="Artifact">
+      <name xml:lang="en">0700 /tmp/s&lt;rand&gt;/ Symlink Staging</name>
+      <documentation xml:lang="en">Ephemeral owner-only symlink staging directory hiding real local source and destination folder names from ps aux during local transport.</documentation>
+    </element>
+    <element identifier="id-elem-tech-ssh-push" xsi:type="Node">
+      <name xml:lang="en">Remote SSH / NAS Host (ssh Push)</name>
+      <documentation xml:lang="en">Destination host running rsync --server over Go SSH channel, archiving overwritten files into &lt;Folder&gt;-History/&lt;YYYY-MM-DD&gt; without --delete.</documentation>
+    </element>
+    <element identifier="id-elem-tech-local-vol" xsi:type="Node">
+      <name xml:lang="en">External / Network Volume (/Volumes/&lt;Mount&gt;)</name>
+      <documentation xml:lang="en">Mounted APFS, ExFAT, or SMBFS volume verified via statfs Fsid before synchronization.</documentation>
+    </element>
+    <element identifier="id-elem-tech-ssh-pull" xsi:type="Node">
+      <name xml:lang="en">Remote SSH Source Host (ssh-pull)</name>
+      <documentation xml:lang="en">Remote source host running rsync --sender over Go SSH channel into a verified local /Volumes destination.</documentation>
+    </element>
+    <element identifier="id-elem-art-slot0" xsi:type="Artifact">
+      <name xml:lang="en">Slot 0 Keychain Item (Never on Disk)</name>
+      <documentation xml:lang="en">32-byte AES-256 master key sealed in macOS Keychain with kSecAccessControlBiometryCurrentSet.</documentation>
+    </element>
+    <element identifier="id-elem-art-snap" xsi:type="Artifact">
+      <name xml:lang="en">Point-in-Time Snapshots (.enc + .meta.json)</name>
+      <documentation xml:lang="en">Automatic pre-save and manual encrypted snapshots under ~/.config/sec-agent/snapshots/&lt;profile&gt;/ with 25-retention auto-pruning.</documentation>
+    </element>
+    <element identifier="id-elem-art-kdbx" xsi:type="Artifact">
+      <name xml:lang="en">KeePassXC Interchange (.kdbx)</name>
+      <documentation xml:lang="en">Argon2id-encrypted KeePassXC database export/import format supporting lossless roundtrip portability.</documentation>
+    </element>
+    <element identifier="id-elem-art-secrc" xsi:type="Artifact">
+      <name xml:lang="en">Workspace Config (.secrc v1 / v2)</name>
+      <documentation xml:lang="en">Repository-local JSON binding workspace directories to profiles, multi-environment tiers, TTL/grace policies, and named SSH targets.</documentation>
+    </element>
+    <element identifier="id-elem-art-logs" xsi:type="Artifact">
+      <name xml:lang="en">Audit &amp; Operations Logs (NDJSON)</name>
+      <documentation xml:lang="en">Append-only 0600 audit.log (13 AuditEventActions) and operations.log (administrative lifecycle events) containing zero plaintext secrets.</documentation>
+    </element>
+    <element identifier="id-elem-art-bstat" xsi:type="Artifact">
+      <name xml:lang="en">Destination Backup Status (.json + .md)</name>
+      <documentation xml:lang="en">Sanitized backup_status_&lt;slug&gt;.{json,md} written atomically to backup destination with rolling 5-run history and reconstruct_command; zero credentials.</documentation>
+    </element>
+  </elements>
+  <relationships>
+    <relationship identifier="id-rel-01" source="id-elem-drv-zero-exp" target="id-elem-t1-rce" xsi:type="Association">
+      <name xml:lang="en">threatened by</name>
+    </relationship>
+    <relationship identifier="id-rel-02" source="id-elem-drv-hw-trust" target="id-elem-t2-bio" xsi:type="Association">
+      <name xml:lang="en">threatened by</name>
+    </relationship>
+    <relationship identifier="id-rel-03" source="id-elem-drv-hw-trust" target="id-elem-t6-disk" xsi:type="Association">
+      <name xml:lang="en">threatened by</name>
+    </relationship>
+    <relationship identifier="id-rel-04" source="id-elem-drv-ai-cont" target="id-elem-t3-hijack" xsi:type="Association">
+      <name xml:lang="en">threatened by</name>
+    </relationship>
+    <relationship identifier="id-rel-05" source="id-elem-drv-zeroleak" target="id-elem-t4-argv" xsi:type="Association">
+      <name xml:lang="en">threatened by</name>
+    </relationship>
+    <relationship identifier="id-rel-06" source="id-elem-drv-zeroleak" target="id-elem-t5-stub" xsi:type="Association">
+      <name xml:lang="en">threatened by</name>
+    </relationship>
+    <relationship identifier="id-rel-07" source="id-elem-t2-bio" target="id-elem-p1-bio" xsi:type="Influence">
+      <name xml:lang="en">mitigated by</name>
+    </relationship>
+    <relationship identifier="id-rel-08" source="id-elem-t6-disk" target="id-elem-p1-bio" xsi:type="Influence">
+      <name xml:lang="en">mitigated by</name>
+    </relationship>
+    <relationship identifier="id-rel-09" source="id-elem-t1-rce" target="id-elem-p2-mem" xsi:type="Influence">
+      <name xml:lang="en">mitigated by</name>
+    </relationship>
+    <relationship identifier="id-rel-10" source="id-elem-t3-hijack" target="id-elem-p3-fail" xsi:type="Influence">
+      <name xml:lang="en">mitigated by</name>
+    </relationship>
+    <relationship identifier="id-rel-11" source="id-elem-t5-stub" target="id-elem-p3-fail" xsi:type="Influence">
+      <name xml:lang="en">mitigated by</name>
+    </relationship>
+    <relationship identifier="id-rel-12" source="id-elem-t4-argv" target="id-elem-p4-min" xsi:type="Influence">
+      <name xml:lang="en">mitigated by</name>
+    </relationship>
+    <relationship identifier="id-rel-13" source="id-elem-r3-dual" target="id-elem-p1-bio" xsi:type="Realization">
+      <name xml:lang="en">realizes</name>
+    </relationship>
+    <relationship identifier="id-rel-14" source="id-elem-r1-ram" target="id-elem-p2-mem" xsi:type="Realization">
+      <name xml:lang="en">realizes</name>
+    </relationship>
+    <relationship identifier="id-rel-15" source="id-elem-r2-peer" target="id-elem-p3-fail" xsi:type="Realization">
+      <name xml:lang="en">realizes</name>
+    </relationship>
+    <relationship identifier="id-rel-16" source="id-elem-r5-guard" target="id-elem-p3-fail" xsi:type="Realization">
+      <name xml:lang="en">realizes</name>
+    </relationship>
+    <relationship identifier="id-rel-17" source="id-elem-r4-opaque" target="id-elem-p4-min" xsi:type="Realization">
+      <name xml:lang="en">realizes</name>
+    </relationship>
+    <relationship identifier="id-rel-18" source="id-elem-tech-enclave" target="id-elem-r3-dual" xsi:type="Realization">
+      <name xml:lang="en">enforces</name>
+    </relationship>
+    <relationship identifier="id-rel-19" source="id-elem-app-vault" target="id-elem-r3-dual" xsi:type="Realization">
+      <name xml:lang="en">implements</name>
+    </relationship>
+    <relationship identifier="id-rel-20" source="id-elem-app-daemon" target="id-elem-r1-ram" xsi:type="Realization">
+      <name xml:lang="en">enforces</name>
+    </relationship>
+    <relationship identifier="id-rel-21" source="id-elem-app-daemon" target="id-elem-r2-peer" xsi:type="Realization">
+      <name xml:lang="en">enforces</name>
+    </relationship>
+    <relationship identifier="id-rel-22" source="id-elem-app-backup" target="id-elem-r5-guard" xsi:type="Realization">
+      <name xml:lang="en">enforces</name>
+    </relationship>
+    <relationship identifier="id-rel-23" source="id-elem-app-backup" target="id-elem-r4-opaque" xsi:type="Realization">
+      <name xml:lang="en">uses NoTrace</name>
+    </relationship>
+    <relationship identifier="id-rel-24" source="id-elem-app-cli" target="id-elem-r4-opaque" xsi:type="Realization">
+      <name xml:lang="en">enforces</name>
+    </relationship>
+    <relationship identifier="id-rel-25" source="id-elem-bsvc-access" target="id-elem-act-dev" xsi:type="Serving">
+      <name xml:lang="en">serves</name>
+    </relationship>
+    <relationship identifier="id-rel-26" source="id-elem-bsvc-exec" target="id-elem-act-dev" xsi:type="Serving">
+      <name xml:lang="en">serves</name>
+    </relationship>
+    <relationship identifier="id-rel-27" source="id-elem-bsvc-exec" target="id-elem-act-ai" xsi:type="Serving">
+      <name xml:lang="en">serves</name>
+    </relationship>
+    <relationship identifier="id-rel-28" source="id-elem-bsvc-backup" target="id-elem-act-cron" xsi:type="Serving">
+      <name xml:lang="en">serves</name>
+    </relationship>
+    <relationship identifier="id-rel-29" source="id-elem-bsvc-backup" target="id-elem-act-dev" xsi:type="Serving">
+      <name xml:lang="en">serves</name>
+    </relationship>
+    <relationship identifier="id-rel-30" source="id-elem-app-gui" target="id-elem-bsvc-access" xsi:type="Realization">
+      <name xml:lang="en">realizes</name>
+    </relationship>
+    <relationship identifier="id-rel-31" source="id-elem-app-cli" target="id-elem-bsvc-access" xsi:type="Realization">
+      <name xml:lang="en">realizes</name>
+    </relationship>
+    <relationship identifier="id-rel-32" source="id-elem-app-ssh" target="id-elem-bsvc-exec" xsi:type="Realization">
+      <name xml:lang="en">realizes</name>
+    </relationship>
+    <relationship identifier="id-rel-33" source="id-elem-app-scan" target="id-elem-bsvc-exec" xsi:type="Realization">
+      <name xml:lang="en">protects</name>
+    </relationship>
+    <relationship identifier="id-rel-34" source="id-elem-app-backup" target="id-elem-bsvc-backup" xsi:type="Realization">
+      <name xml:lang="en">realizes</name>
+    </relationship>
+    <relationship identifier="id-rel-35" source="id-elem-app-gui" target="id-elem-app-daemon" xsi:type="Flow">
+      <name xml:lang="en">IPC JSON</name>
+    </relationship>
+    <relationship identifier="id-rel-36" source="id-elem-app-cli" target="id-elem-app-daemon" xsi:type="Flow">
+      <name xml:lang="en">IPC JSON</name>
+    </relationship>
+    <relationship identifier="id-rel-37" source="id-elem-app-ssh" target="id-elem-app-daemon" xsi:type="Flow">
+      <name xml:lang="en">NoTrace get</name>
+    </relationship>
+    <relationship identifier="id-rel-38" source="id-elem-app-backup" target="id-elem-app-daemon" xsi:type="Flow">
+      <name xml:lang="en">NoTrace manifest</name>
+    </relationship>
+    <relationship identifier="id-rel-39" source="id-elem-app-backup" target="id-elem-app-ssh" xsi:type="Triggering">
+      <name xml:lang="en">ssh-stdio bridge</name>
+    </relationship>
+    <relationship identifier="id-rel-40" source="id-elem-app-cli" target="id-elem-app-bio" xsi:type="Triggering">
+      <name xml:lang="en">Touch ID open</name>
+    </relationship>
+    <relationship identifier="id-rel-41" source="id-elem-app-daemon" target="id-elem-app-vault" xsi:type="Triggering">
+      <name xml:lang="en">decrypt / save</name>
+    </relationship>
+    <relationship identifier="id-rel-42" source="id-elem-tech-sock" target="id-elem-app-daemon" xsi:type="Serving">
+      <name xml:lang="en">IPC transport</name>
+    </relationship>
+    <relationship identifier="id-rel-43" source="id-elem-tech-runtime" target="id-elem-app-daemon" xsi:type="Serving">
+      <name xml:lang="en">anti-ptrace</name>
+    </relationship>
+    <relationship identifier="id-rel-44" source="id-elem-tech-keychain" target="id-elem-app-bio" xsi:type="Serving">
+      <name xml:lang="en">Slot 0 ACL</name>
+    </relationship>
+    <relationship identifier="id-rel-45" source="id-elem-tech-enclave" target="id-elem-tech-keychain" xsi:type="Serving">
+      <name xml:lang="en">hardware seal</name>
+    </relationship>
+    <relationship identifier="id-rel-46" source="id-elem-app-vault" target="id-elem-tech-cfg" xsi:type="Access">
+      <name xml:lang="en">read/write 0600</name>
+    </relationship>
+    <relationship identifier="id-rel-47" source="id-elem-app-backup" target="id-elem-tech-remote" xsi:type="Access">
+      <name xml:lang="en">rsync / status</name>
+    </relationship>
+    <relationship identifier="id-rel-48" source="id-elem-app-ssh" target="id-elem-tech-remote" xsi:type="Access">
+      <name xml:lang="en">SSH channel</name>
+    </relationship>
+    <relationship identifier="id-rel-49" source="id-elem-browser-spa" target="id-elem-gui-api" xsi:type="Flow">
+      <name xml:lang="en">HTTP/JSON + Cookie</name>
+    </relationship>
+    <relationship identifier="id-rel-50" source="id-elem-gui-mw" target="id-elem-gui-api" xsi:type="Composition">
+      <name xml:lang="en">guards</name>
+    </relationship>
+    <relationship identifier="id-rel-51" source="id-elem-gui-mw" target="id-elem-gui-auth" xsi:type="Triggering">
+      <name xml:lang="en">verify token/cookie</name>
+    </relationship>
+    <relationship identifier="id-rel-52" source="id-elem-gui-auth" target="id-elem-gui-tab" xsi:type="Triggering">
+      <name xml:lang="en">verify X-Tab-ID</name>
+    </relationship>
+    <relationship identifier="id-rel-53" source="id-elem-gui-tab" target="id-elem-ipc-iface" xsi:type="Flow">
+      <name xml:lang="en">IPCActionBackup / Status</name>
+    </relationship>
+    <relationship identifier="id-rel-54" source="id-elem-app-cli" target="id-elem-ipc-iface" xsi:type="Flow">
+      <name xml:lang="en">JSON IPCRequest</name>
+    </relationship>
+    <relationship identifier="id-rel-55" source="id-elem-ipc-iface" target="id-elem-d-hijack" xsi:type="Triggering">
+      <name xml:lang="en">LOCAL_PEERPID check</name>
+    </relationship>
+    <relationship identifier="id-rel-56" source="id-elem-d-hijack" target="id-elem-d-cache" xsi:type="Triggering">
+      <name xml:lang="en">authorized or wipe</name>
+    </relationship>
+    <relationship identifier="id-rel-57" source="id-elem-d-cache" target="id-elem-d-policy" xsi:type="Triggering">
+      <name xml:lang="en">lease / prod / extend</name>
+    </relationship>
+    <relationship identifier="id-rel-58" source="id-elem-d-cache" target="id-elem-d-reexec" xsi:type="Flow">
+      <name xml:lang="en">SEC_REEXEC_FD pipe</name>
+    </relationship>
+    <relationship identifier="id-rel-59" source="id-elem-d-cache" target="id-elem-d-audit" xsi:type="Triggering">
+      <name xml:lang="en">emit AuditEventAction</name>
+    </relationship>
+    <relationship identifier="id-rel-60" source="id-elem-app-bio" target="id-elem-d-cache" xsi:type="Serving">
+      <name xml:lang="en">provides masterKey</name>
+    </relationship>
+    <relationship identifier="id-rel-61" source="id-elem-d-cache" target="id-elem-do-env-outer" xsi:type="Access">
+      <name xml:lang="en">load / atomic save</name>
+    </relationship>
+    <relationship identifier="id-rel-62" source="id-elem-d-audit" target="id-elem-art-logs" xsi:type="Access">
+      <name xml:lang="en">append audit.log</name>
+    </relationship>
+    <relationship identifier="id-rel-63" source="id-elem-app-backup" target="id-elem-bk-guard" xsi:type="Triggering">
+      <name xml:lang="en">acquire flock</name>
+    </relationship>
+    <relationship identifier="id-rel-64" source="id-elem-app-backup" target="id-elem-bk-mount" xsi:type="Triggering">
+      <name xml:lang="en">verify /Volumes Fsid</name>
+    </relationship>
+    <relationship identifier="id-rel-65" source="id-elem-app-backup" target="id-elem-bk-watch" xsi:type="Triggering">
+      <name xml:lang="en">monitor progress</name>
+    </relationship>
+    <relationship identifier="id-rel-66" source="id-elem-app-backup" target="id-elem-tech-rsync" xsi:type="Triggering">
+      <name xml:lang="en">spawn minimal argv</name>
+    </relationship>
+    <relationship identifier="id-rel-67" source="id-elem-tech-rsync" target="id-elem-bk-bridge" xsi:type="Flow">
+      <name xml:lang="en">RSYNC_RSH=sec ssh-stdio</name>
+    </relationship>
+    <relationship identifier="id-rel-68" source="id-elem-tech-rsync" target="id-elem-tech-stage" xsi:type="Access">
+      <name xml:lang="en">local symlink aliases</name>
+    </relationship>
+    <relationship identifier="id-rel-69" source="id-elem-bk-bridge" target="id-elem-tech-ssh-push" xsi:type="Flow">
+      <name xml:lang="en">SSH push</name>
+    </relationship>
+    <relationship identifier="id-rel-70" source="id-elem-tech-stage" target="id-elem-tech-local-vol" xsi:type="Flow">
+      <name xml:lang="en">local rsync</name>
+    </relationship>
+    <relationship identifier="id-rel-71" source="id-elem-bk-bridge" target="id-elem-tech-ssh-pull" xsi:type="Flow">
+      <name xml:lang="en">SSH pull</name>
+    </relationship>
+    <relationship identifier="id-rel-72" source="id-elem-app-backup" target="id-elem-art-bstat" xsi:type="Access">
+      <name xml:lang="en">write status .json/.md</name>
+    </relationship>
+    <relationship identifier="id-rel-73" source="id-elem-tech-mac-host" target="id-elem-tech-rsync" xsi:type="Composition">
+      <name xml:lang="en">hosts</name>
+    </relationship>
+    <relationship identifier="id-rel-74" source="id-elem-art-slot0" target="id-elem-do-env-payload" xsi:type="Access">
+      <name xml:lang="en">primary decrypt (Touch ID)</name>
+    </relationship>
+    <relationship identifier="id-rel-75" source="id-elem-do-slot1" target="id-elem-do-env-payload" xsi:type="Access">
+      <name xml:lang="en">recovery unwrap (Argon2id)</name>
+    </relationship>
+    <relationship identifier="id-rel-76" source="id-elem-do-env-outer" target="id-elem-do-slot1" xsi:type="Composition">
+      <name xml:lang="en">embeds slot1</name>
+    </relationship>
+    <relationship identifier="id-rel-77" source="id-elem-do-env-outer" target="id-elem-do-env-payload" xsi:type="Composition">
+      <name xml:lang="en">frames ciphertext</name>
+    </relationship>
+    <relationship identifier="id-rel-78" source="id-elem-do-store" target="id-elem-do-env-payload" xsi:type="Realization">
+      <name xml:lang="en">encrypted into</name>
+    </relationship>
+    <relationship identifier="id-rel-79" source="id-elem-do-store" target="id-elem-do-entry" xsi:type="Composition">
+      <name xml:lang="en">contains 0..*</name>
+    </relationship>
+    <relationship identifier="id-rel-80" source="id-elem-do-entry" target="id-elem-do-hist" xsi:type="Composition">
+      <name xml:lang="en">version history 0..*</name>
+    </relationship>
+    <relationship identifier="id-rel-81" source="id-elem-do-bkm" target="id-elem-do-entry" xsi:type="Specialization">
+      <name xml:lang="en">stored as JSON secret</name>
+    </relationship>
+    <relationship identifier="id-rel-82" source="id-elem-do-env-outer" target="id-elem-art-snap" xsi:type="Association">
+      <name xml:lang="en">atomic pre-save snapshot</name>
+    </relationship>
+    <relationship identifier="id-rel-83" source="id-elem-do-env-outer" target="id-elem-art-secrc" xsi:type="Association">
+      <name xml:lang="en">bound by profile &amp; tier</name>
+    </relationship>
+    <relationship identifier="id-rel-84" source="id-elem-do-env-outer" target="id-elem-art-logs" xsi:type="Association">
+      <name xml:lang="en">logs master_key_sha256</name>
+    </relationship>
+    <relationship identifier="id-rel-85" source="id-elem-do-store" target="id-elem-art-kdbx" xsi:type="Flow">
+      <name xml:lang="en">export / import roundtrip</name>
+    </relationship>
+    <relationship identifier="id-rel-86" source="id-elem-do-bkm" target="id-elem-art-bstat" xsi:type="Flow">
+      <name xml:lang="en">emits sanitized status</name>
+    </relationship>
+  </relationships>
+  <organizations>
+    <item>
+      <label xml:lang="en">Motivation</label>
+      <item identifierRef="id-elem-drv-zero-exp"/>
+      <item identifierRef="id-elem-drv-hw-trust"/>
+      <item identifierRef="id-elem-drv-ai-cont"/>
+      <item identifierRef="id-elem-drv-zeroleak"/>
+      <item identifierRef="id-elem-t1-rce"/>
+      <item identifierRef="id-elem-t2-bio"/>
+      <item identifierRef="id-elem-t3-hijack"/>
+      <item identifierRef="id-elem-t4-argv"/>
+      <item identifierRef="id-elem-t5-stub"/>
+      <item identifierRef="id-elem-t6-disk"/>
+      <item identifierRef="id-elem-p1-bio"/>
+      <item identifierRef="id-elem-p2-mem"/>
+      <item identifierRef="id-elem-p3-fail"/>
+      <item identifierRef="id-elem-p4-min"/>
+      <item identifierRef="id-elem-r1-ram"/>
+      <item identifierRef="id-elem-r2-peer"/>
+      <item identifierRef="id-elem-r3-dual"/>
+      <item identifierRef="id-elem-r4-opaque"/>
+      <item identifierRef="id-elem-r5-guard"/>
+    </item>
+    <item>
+      <label xml:lang="en">Business</label>
+      <item identifierRef="id-elem-act-dev"/>
+      <item identifierRef="id-elem-act-ai"/>
+      <item identifierRef="id-elem-act-cron"/>
+      <item identifierRef="id-elem-bsvc-access"/>
+      <item identifierRef="id-elem-bsvc-exec"/>
+      <item identifierRef="id-elem-bsvc-backup"/>
+    </item>
+    <item>
+      <label xml:lang="en">Application</label>
+      <item identifierRef="id-elem-app-cli"/>
+      <item identifierRef="id-elem-app-gui"/>
+      <item identifierRef="id-elem-app-daemon"/>
+      <item identifierRef="id-elem-app-vault"/>
+      <item identifierRef="id-elem-app-bio"/>
+      <item identifierRef="id-elem-app-ssh"/>
+      <item identifierRef="id-elem-app-backup"/>
+      <item identifierRef="id-elem-app-scan"/>
+      <item identifierRef="id-elem-browser-spa"/>
+      <item identifierRef="id-elem-gui-api"/>
+      <item identifierRef="id-elem-gui-mw"/>
+      <item identifierRef="id-elem-gui-auth"/>
+      <item identifierRef="id-elem-gui-tab"/>
+      <item identifierRef="id-elem-ipc-iface"/>
+      <item identifierRef="id-elem-d-hijack"/>
+      <item identifierRef="id-elem-d-cache"/>
+      <item identifierRef="id-elem-d-reexec"/>
+      <item identifierRef="id-elem-d-policy"/>
+      <item identifierRef="id-elem-d-audit"/>
+      <item identifierRef="id-elem-bk-guard"/>
+      <item identifierRef="id-elem-bk-mount"/>
+      <item identifierRef="id-elem-bk-watch"/>
+      <item identifierRef="id-elem-bk-bridge"/>
+      <item identifierRef="id-elem-do-slot1"/>
+      <item identifierRef="id-elem-do-env-outer"/>
+      <item identifierRef="id-elem-do-env-payload"/>
+      <item identifierRef="id-elem-do-store"/>
+      <item identifierRef="id-elem-do-entry"/>
+      <item identifierRef="id-elem-do-hist"/>
+      <item identifierRef="id-elem-do-bkm"/>
+    </item>
+    <item>
+      <label xml:lang="en">Technology &amp; Physical</label>
+      <item identifierRef="id-elem-tech-enclave"/>
+      <item identifierRef="id-elem-tech-keychain"/>
+      <item identifierRef="id-elem-tech-runtime"/>
+      <item identifierRef="id-elem-tech-sock"/>
+      <item identifierRef="id-elem-tech-cfg"/>
+      <item identifierRef="id-elem-tech-remote"/>
+      <item identifierRef="id-elem-tech-mac-host"/>
+      <item identifierRef="id-elem-tech-rsync"/>
+      <item identifierRef="id-elem-tech-stage"/>
+      <item identifierRef="id-elem-tech-ssh-push"/>
+      <item identifierRef="id-elem-tech-local-vol"/>
+      <item identifierRef="id-elem-tech-ssh-pull"/>
+      <item identifierRef="id-elem-art-slot0"/>
+      <item identifierRef="id-elem-art-snap"/>
+      <item identifierRef="id-elem-art-kdbx"/>
+      <item identifierRef="id-elem-art-secrc"/>
+      <item identifierRef="id-elem-art-logs"/>
+      <item identifierRef="id-elem-art-bstat"/>
+    </item>
+    <item>
+      <label xml:lang="en">Relations</label>
+      <item identifierRef="id-rel-01"/>
+      <item identifierRef="id-rel-02"/>
+      <item identifierRef="id-rel-03"/>
+      <item identifierRef="id-rel-04"/>
+      <item identifierRef="id-rel-05"/>
+      <item identifierRef="id-rel-06"/>
+      <item identifierRef="id-rel-07"/>
+      <item identifierRef="id-rel-08"/>
+      <item identifierRef="id-rel-09"/>
+      <item identifierRef="id-rel-10"/>
+      <item identifierRef="id-rel-11"/>
+      <item identifierRef="id-rel-12"/>
+      <item identifierRef="id-rel-13"/>
+      <item identifierRef="id-rel-14"/>
+      <item identifierRef="id-rel-15"/>
+      <item identifierRef="id-rel-16"/>
+      <item identifierRef="id-rel-17"/>
+      <item identifierRef="id-rel-18"/>
+      <item identifierRef="id-rel-19"/>
+      <item identifierRef="id-rel-20"/>
+      <item identifierRef="id-rel-21"/>
+      <item identifierRef="id-rel-22"/>
+      <item identifierRef="id-rel-23"/>
+      <item identifierRef="id-rel-24"/>
+      <item identifierRef="id-rel-25"/>
+      <item identifierRef="id-rel-26"/>
+      <item identifierRef="id-rel-27"/>
+      <item identifierRef="id-rel-28"/>
+      <item identifierRef="id-rel-29"/>
+      <item identifierRef="id-rel-30"/>
+      <item identifierRef="id-rel-31"/>
+      <item identifierRef="id-rel-32"/>
+      <item identifierRef="id-rel-33"/>
+      <item identifierRef="id-rel-34"/>
+      <item identifierRef="id-rel-35"/>
+      <item identifierRef="id-rel-36"/>
+      <item identifierRef="id-rel-37"/>
+      <item identifierRef="id-rel-38"/>
+      <item identifierRef="id-rel-39"/>
+      <item identifierRef="id-rel-40"/>
+      <item identifierRef="id-rel-41"/>
+      <item identifierRef="id-rel-42"/>
+      <item identifierRef="id-rel-43"/>
+      <item identifierRef="id-rel-44"/>
+      <item identifierRef="id-rel-45"/>
+      <item identifierRef="id-rel-46"/>
+      <item identifierRef="id-rel-47"/>
+      <item identifierRef="id-rel-48"/>
+      <item identifierRef="id-rel-49"/>
+      <item identifierRef="id-rel-50"/>
+      <item identifierRef="id-rel-51"/>
+      <item identifierRef="id-rel-52"/>
+      <item identifierRef="id-rel-53"/>
+      <item identifierRef="id-rel-54"/>
+      <item identifierRef="id-rel-55"/>
+      <item identifierRef="id-rel-56"/>
+      <item identifierRef="id-rel-57"/>
+      <item identifierRef="id-rel-58"/>
+      <item identifierRef="id-rel-59"/>
+      <item identifierRef="id-rel-60"/>
+      <item identifierRef="id-rel-61"/>
+      <item identifierRef="id-rel-62"/>
+      <item identifierRef="id-rel-63"/>
+      <item identifierRef="id-rel-64"/>
+      <item identifierRef="id-rel-65"/>
+      <item identifierRef="id-rel-66"/>
+      <item identifierRef="id-rel-67"/>
+      <item identifierRef="id-rel-68"/>
+      <item identifierRef="id-rel-69"/>
+      <item identifierRef="id-rel-70"/>
+      <item identifierRef="id-rel-71"/>
+      <item identifierRef="id-rel-72"/>
+      <item identifierRef="id-rel-73"/>
+      <item identifierRef="id-rel-74"/>
+      <item identifierRef="id-rel-75"/>
+      <item identifierRef="id-rel-76"/>
+      <item identifierRef="id-rel-77"/>
+      <item identifierRef="id-rel-78"/>
+      <item identifierRef="id-rel-79"/>
+      <item identifierRef="id-rel-80"/>
+      <item identifierRef="id-rel-81"/>
+      <item identifierRef="id-rel-82"/>
+      <item identifierRef="id-rel-83"/>
+      <item identifierRef="id-rel-84"/>
+      <item identifierRef="id-rel-85"/>
+      <item identifierRef="id-rel-86"/>
+    </item>
+    <item>
+      <label xml:lang="en">Views</label>
+      <item identifierRef="id-view-01-motivation"/>
+      <item identifierRef="id-view-02-layered"/>
+      <item identifierRef="id-view-03-cooperation"/>
+      <item identifierRef="id-view-04-backup-topology"/>
+      <item identifierRef="id-view-05-data-crypto"/>
+    </item>
+  </organizations>
+  <views>
+    <diagrams>
+      <view identifier="id-view-01-motivation" xsi:type="Diagram">
+        <name xml:lang="en">01 - Motivation &amp; Security Threat Model</name>
+        <documentation xml:lang="en">ArchiMate 3.2 Motivation viewpoint tracing strategic security drivers through six threat assessments, four architecture principles, five concrete requirements, and realizing security controls.</documentation>
+        <node identifier="id-node-v1-01" elementRef="id-elem-drv-zero-exp" xsi:type="Element" x="150" y="40" w="190" h="68"/>
+        <node identifier="id-node-v1-02" elementRef="id-elem-drv-hw-trust" xsi:type="Element" x="390" y="40" w="190" h="68"/>
+        <node identifier="id-node-v1-03" elementRef="id-elem-drv-ai-cont" xsi:type="Element" x="630" y="40" w="190" h="68"/>
+        <node identifier="id-node-v1-04" elementRef="id-elem-drv-zeroleak" xsi:type="Element" x="870" y="40" w="190" h="68"/>
+        <node identifier="id-node-v1-05" elementRef="id-elem-t1-rce" xsi:type="Element" x="30" y="160" w="195" h="68"/>
+        <node identifier="id-node-v1-06" elementRef="id-elem-t2-bio" xsi:type="Element" x="245" y="160" w="195" h="68"/>
+        <node identifier="id-node-v1-07" elementRef="id-elem-t6-disk" xsi:type="Element" x="460" y="160" w="195" h="68"/>
+        <node identifier="id-node-v1-08" elementRef="id-elem-t3-hijack" xsi:type="Element" x="675" y="160" w="195" h="68"/>
+        <node identifier="id-node-v1-09" elementRef="id-elem-t5-stub" xsi:type="Element" x="890" y="160" w="195" h="68"/>
+        <node identifier="id-node-v1-10" elementRef="id-elem-t4-argv" xsi:type="Element" x="1105" y="160" w="195" h="68"/>
+        <node identifier="id-node-v1-11" elementRef="id-elem-p2-mem" xsi:type="Element" x="150" y="290" w="190" h="68"/>
+        <node identifier="id-node-v1-12" elementRef="id-elem-p1-bio" xsi:type="Element" x="390" y="290" w="190" h="68"/>
+        <node identifier="id-node-v1-13" elementRef="id-elem-p3-fail" xsi:type="Element" x="630" y="290" w="190" h="68"/>
+        <node identifier="id-node-v1-14" elementRef="id-elem-p4-min" xsi:type="Element" x="870" y="290" w="190" h="68"/>
+        <node identifier="id-node-v1-15" elementRef="id-elem-r1-ram" xsi:type="Element" x="60" y="420" w="190" h="68"/>
+        <node identifier="id-node-v1-16" elementRef="id-elem-r3-dual" xsi:type="Element" x="295" y="420" w="190" h="68"/>
+        <node identifier="id-node-v1-17" elementRef="id-elem-r2-peer" xsi:type="Element" x="530" y="420" w="190" h="68"/>
+        <node identifier="id-node-v1-18" elementRef="id-elem-r5-guard" xsi:type="Element" x="765" y="420" w="190" h="68"/>
+        <node identifier="id-node-v1-19" elementRef="id-elem-r4-opaque" xsi:type="Element" x="1000" y="420" w="190" h="68"/>
+        <node identifier="id-node-v1-20" elementRef="id-elem-app-daemon" xsi:type="Element" x="60" y="550" w="190" h="68"/>
+        <node identifier="id-node-v1-21" elementRef="id-elem-tech-enclave" xsi:type="Element" x="295" y="550" w="190" h="68"/>
+        <node identifier="id-node-v1-22" elementRef="id-elem-app-vault" xsi:type="Element" x="530" y="550" w="190" h="68"/>
+        <node identifier="id-node-v1-23" elementRef="id-elem-app-backup" xsi:type="Element" x="765" y="550" w="190" h="68"/>
+        <node identifier="id-node-v1-24" elementRef="id-elem-app-cli" xsi:type="Element" x="1000" y="550" w="190" h="68"/>
+        <connection identifier="id-conn-v1-01" relationshipRef="id-rel-01" xsi:type="Relationship" source="id-node-v1-01" target="id-node-v1-05"/>
+        <connection identifier="id-conn-v1-02" relationshipRef="id-rel-02" xsi:type="Relationship" source="id-node-v1-02" target="id-node-v1-06"/>
+        <connection identifier="id-conn-v1-03" relationshipRef="id-rel-03" xsi:type="Relationship" source="id-node-v1-02" target="id-node-v1-07"/>
+        <connection identifier="id-conn-v1-04" relationshipRef="id-rel-04" xsi:type="Relationship" source="id-node-v1-03" target="id-node-v1-08"/>
+        <connection identifier="id-conn-v1-05" relationshipRef="id-rel-05" xsi:type="Relationship" source="id-node-v1-04" target="id-node-v1-10"/>
+        <connection identifier="id-conn-v1-06" relationshipRef="id-rel-06" xsi:type="Relationship" source="id-node-v1-04" target="id-node-v1-09"/>
+        <connection identifier="id-conn-v1-07" relationshipRef="id-rel-07" xsi:type="Relationship" source="id-node-v1-06" target="id-node-v1-12"/>
+        <connection identifier="id-conn-v1-08" relationshipRef="id-rel-08" xsi:type="Relationship" source="id-node-v1-07" target="id-node-v1-12"/>
+        <connection identifier="id-conn-v1-09" relationshipRef="id-rel-09" xsi:type="Relationship" source="id-node-v1-05" target="id-node-v1-11"/>
+        <connection identifier="id-conn-v1-10" relationshipRef="id-rel-10" xsi:type="Relationship" source="id-node-v1-08" target="id-node-v1-13"/>
+        <connection identifier="id-conn-v1-11" relationshipRef="id-rel-11" xsi:type="Relationship" source="id-node-v1-09" target="id-node-v1-13"/>
+        <connection identifier="id-conn-v1-12" relationshipRef="id-rel-12" xsi:type="Relationship" source="id-node-v1-10" target="id-node-v1-14"/>
+        <connection identifier="id-conn-v1-13" relationshipRef="id-rel-13" xsi:type="Relationship" source="id-node-v1-16" target="id-node-v1-12"/>
+        <connection identifier="id-conn-v1-14" relationshipRef="id-rel-14" xsi:type="Relationship" source="id-node-v1-15" target="id-node-v1-11"/>
+        <connection identifier="id-conn-v1-15" relationshipRef="id-rel-15" xsi:type="Relationship" source="id-node-v1-17" target="id-node-v1-13"/>
+        <connection identifier="id-conn-v1-16" relationshipRef="id-rel-16" xsi:type="Relationship" source="id-node-v1-18" target="id-node-v1-13"/>
+        <connection identifier="id-conn-v1-17" relationshipRef="id-rel-17" xsi:type="Relationship" source="id-node-v1-19" target="id-node-v1-14"/>
+        <connection identifier="id-conn-v1-18" relationshipRef="id-rel-18" xsi:type="Relationship" source="id-node-v1-21" target="id-node-v1-16"/>
+        <connection identifier="id-conn-v1-19" relationshipRef="id-rel-19" xsi:type="Relationship" source="id-node-v1-22" target="id-node-v1-16"/>
+        <connection identifier="id-conn-v1-20" relationshipRef="id-rel-20" xsi:type="Relationship" source="id-node-v1-20" target="id-node-v1-15"/>
+        <connection identifier="id-conn-v1-21" relationshipRef="id-rel-21" xsi:type="Relationship" source="id-node-v1-20" target="id-node-v1-17"/>
+        <connection identifier="id-conn-v1-22" relationshipRef="id-rel-22" xsi:type="Relationship" source="id-node-v1-23" target="id-node-v1-18"/>
+        <connection identifier="id-conn-v1-23" relationshipRef="id-rel-23" xsi:type="Relationship" source="id-node-v1-23" target="id-node-v1-19"/>
+        <connection identifier="id-conn-v1-24" relationshipRef="id-rel-24" xsi:type="Relationship" source="id-node-v1-24" target="id-node-v1-19"/>
+      </view>
+      <view identifier="id-view-02-layered" xsi:type="Diagram">
+        <name xml:lang="en">02 - Layered System Architecture</name>
+        <documentation xml:lang="en">Flagship 3-layer ArchiMate 3.2 viewpoint connecting Business Actors and Services to the 8 core sec-agent Application Components and macOS Technology/Physical infrastructure.</documentation>
+        <node identifier="id-node-v2-01" elementRef="id-elem-act-dev" xsi:type="Element" x="250" y="40" w="190" h="68"/>
+        <node identifier="id-node-v2-02" elementRef="id-elem-act-ai" xsi:type="Element" x="510" y="40" w="190" h="68"/>
+        <node identifier="id-node-v2-03" elementRef="id-elem-act-cron" xsi:type="Element" x="770" y="40" w="190" h="68"/>
+        <node identifier="id-node-v2-04" elementRef="id-elem-bsvc-access" xsi:type="Element" x="250" y="150" w="190" h="68"/>
+        <node identifier="id-node-v2-05" elementRef="id-elem-bsvc-exec" xsi:type="Element" x="510" y="150" w="190" h="68"/>
+        <node identifier="id-node-v2-06" elementRef="id-elem-bsvc-backup" xsi:type="Element" x="770" y="150" w="190" h="68"/>
+        <node identifier="id-node-v2-07" elementRef="id-elem-app-gui" xsi:type="Element" x="40" y="280" w="190" h="68"/>
+        <node identifier="id-node-v2-08" elementRef="id-elem-app-cli" xsi:type="Element" x="265" y="280" w="190" h="68"/>
+        <node identifier="id-node-v2-09" elementRef="id-elem-app-scan" xsi:type="Element" x="490" y="280" w="190" h="68"/>
+        <node identifier="id-node-v2-10" elementRef="id-elem-app-ssh" xsi:type="Element" x="715" y="280" w="190" h="68"/>
+        <node identifier="id-node-v2-11" elementRef="id-elem-app-backup" xsi:type="Element" x="940" y="280" w="190" h="68"/>
+        <node identifier="id-node-v2-12" elementRef="id-elem-app-daemon" xsi:type="Element" x="200" y="400" w="190" h="68"/>
+        <node identifier="id-node-v2-13" elementRef="id-elem-app-vault" xsi:type="Element" x="460" y="400" w="190" h="68"/>
+        <node identifier="id-node-v2-14" elementRef="id-elem-app-bio" xsi:type="Element" x="720" y="400" w="190" h="68"/>
+        <node identifier="id-node-v2-15" elementRef="id-elem-tech-sock" xsi:type="Element" x="30" y="540" w="190" h="68"/>
+        <node identifier="id-node-v2-16" elementRef="id-elem-tech-runtime" xsi:type="Element" x="240" y="540" w="190" h="68"/>
+        <node identifier="id-node-v2-17" elementRef="id-elem-tech-cfg" xsi:type="Element" x="450" y="540" w="190" h="68"/>
+        <node identifier="id-node-v2-18" elementRef="id-elem-tech-keychain" xsi:type="Element" x="660" y="540" w="190" h="68"/>
+        <node identifier="id-node-v2-19" elementRef="id-elem-tech-enclave" xsi:type="Element" x="870" y="540" w="190" h="68"/>
+        <node identifier="id-node-v2-20" elementRef="id-elem-tech-remote" xsi:type="Element" x="1080" y="540" w="190" h="68"/>
+        <connection identifier="id-conn-v2-01" relationshipRef="id-rel-25" xsi:type="Relationship" source="id-node-v2-04" target="id-node-v2-01"/>
+        <connection identifier="id-conn-v2-02" relationshipRef="id-rel-26" xsi:type="Relationship" source="id-node-v2-05" target="id-node-v2-01"/>
+        <connection identifier="id-conn-v2-03" relationshipRef="id-rel-27" xsi:type="Relationship" source="id-node-v2-05" target="id-node-v2-02"/>
+        <connection identifier="id-conn-v2-04" relationshipRef="id-rel-28" xsi:type="Relationship" source="id-node-v2-06" target="id-node-v2-03"/>
+        <connection identifier="id-conn-v2-05" relationshipRef="id-rel-29" xsi:type="Relationship" source="id-node-v2-06" target="id-node-v2-01"/>
+        <connection identifier="id-conn-v2-06" relationshipRef="id-rel-30" xsi:type="Relationship" source="id-node-v2-07" target="id-node-v2-04"/>
+        <connection identifier="id-conn-v2-07" relationshipRef="id-rel-31" xsi:type="Relationship" source="id-node-v2-08" target="id-node-v2-04"/>
+        <connection identifier="id-conn-v2-08" relationshipRef="id-rel-32" xsi:type="Relationship" source="id-node-v2-10" target="id-node-v2-05"/>
+        <connection identifier="id-conn-v2-09" relationshipRef="id-rel-33" xsi:type="Relationship" source="id-node-v2-09" target="id-node-v2-05"/>
+        <connection identifier="id-conn-v2-10" relationshipRef="id-rel-34" xsi:type="Relationship" source="id-node-v2-11" target="id-node-v2-06"/>
+        <connection identifier="id-conn-v2-11" relationshipRef="id-rel-35" xsi:type="Relationship" source="id-node-v2-07" target="id-node-v2-12"/>
+        <connection identifier="id-conn-v2-12" relationshipRef="id-rel-36" xsi:type="Relationship" source="id-node-v2-08" target="id-node-v2-12"/>
+        <connection identifier="id-conn-v2-13" relationshipRef="id-rel-37" xsi:type="Relationship" source="id-node-v2-10" target="id-node-v2-12"/>
+        <connection identifier="id-conn-v2-14" relationshipRef="id-rel-38" xsi:type="Relationship" source="id-node-v2-11" target="id-node-v2-12"/>
+        <connection identifier="id-conn-v2-15" relationshipRef="id-rel-39" xsi:type="Relationship" source="id-node-v2-11" target="id-node-v2-10"/>
+        <connection identifier="id-conn-v2-16" relationshipRef="id-rel-40" xsi:type="Relationship" source="id-node-v2-08" target="id-node-v2-14"/>
+        <connection identifier="id-conn-v2-17" relationshipRef="id-rel-41" xsi:type="Relationship" source="id-node-v2-12" target="id-node-v2-13"/>
+        <connection identifier="id-conn-v2-18" relationshipRef="id-rel-42" xsi:type="Relationship" source="id-node-v2-15" target="id-node-v2-12"/>
+        <connection identifier="id-conn-v2-19" relationshipRef="id-rel-43" xsi:type="Relationship" source="id-node-v2-16" target="id-node-v2-12"/>
+        <connection identifier="id-conn-v2-20" relationshipRef="id-rel-44" xsi:type="Relationship" source="id-node-v2-18" target="id-node-v2-14"/>
+        <connection identifier="id-conn-v2-21" relationshipRef="id-rel-45" xsi:type="Relationship" source="id-node-v2-19" target="id-node-v2-18"/>
+        <connection identifier="id-conn-v2-22" relationshipRef="id-rel-46" xsi:type="Relationship" source="id-node-v2-13" target="id-node-v2-17"/>
+        <connection identifier="id-conn-v2-23" relationshipRef="id-rel-47" xsi:type="Relationship" source="id-node-v2-11" target="id-node-v2-20"/>
+        <connection identifier="id-conn-v2-24" relationshipRef="id-rel-48" xsi:type="Relationship" source="id-node-v2-10" target="id-node-v2-20"/>
+      </view>
+      <view identifier="id-view-03-cooperation" xsi:type="Diagram">
+        <name xml:lang="en">03 - Application Cooperation: IPC Daemon &amp; Loopback GUI</name>
+        <documentation xml:lang="en">Application Cooperation viewpoint detailing opaque CLI dispatch, per-profile Unix socket IPC with LOCAL_PEERPID anti-hijack auto-wipe, kernel-pipe hot-reload, and the HTTP/JSON REST loopback Web GUI (no WebSockets).</documentation>
+        <node identifier="id-node-v3-01" elementRef="id-elem-browser-spa" xsi:type="Element" x="40" y="60" w="200" h="70"/>
+        <node identifier="id-node-v3-02" elementRef="id-elem-gui-api" xsi:type="Element" x="290" y="60" w="200" h="70"/>
+        <node identifier="id-node-v3-03" elementRef="id-elem-gui-mw" xsi:type="Element" x="290" y="175" w="200" h="70"/>
+        <node identifier="id-node-v3-04" elementRef="id-elem-gui-auth" xsi:type="Element" x="540" y="175" w="200" h="70"/>
+        <node identifier="id-node-v3-05" elementRef="id-elem-gui-tab" xsi:type="Element" x="790" y="175" w="200" h="70"/>
+        <node identifier="id-node-v3-06" elementRef="id-elem-app-cli" xsi:type="Element" x="40" y="320" w="200" h="70"/>
+        <node identifier="id-node-v3-07" elementRef="id-elem-app-bio" xsi:type="Element" x="290" y="440" w="200" h="70"/>
+        <node identifier="id-node-v3-08" elementRef="id-elem-ipc-iface" xsi:type="Element" x="540" y="320" w="200" h="70"/>
+        <node identifier="id-node-v3-09" elementRef="id-elem-d-hijack" xsi:type="Element" x="790" y="320" w="200" h="70"/>
+        <node identifier="id-node-v3-10" elementRef="id-elem-d-cache" xsi:type="Element" x="1040" y="320" w="200" h="70"/>
+        <node identifier="id-node-v3-11" elementRef="id-elem-d-policy" xsi:type="Element" x="1290" y="175" w="200" h="70"/>
+        <node identifier="id-node-v3-12" elementRef="id-elem-d-reexec" xsi:type="Element" x="1290" y="285" w="200" h="70"/>
+        <node identifier="id-node-v3-13" elementRef="id-elem-d-audit" xsi:type="Element" x="1290" y="395" w="200" h="70"/>
+        <node identifier="id-node-v3-14" elementRef="id-elem-do-env-outer" xsi:type="Element" x="1040" y="465" w="200" h="70"/>
+        <node identifier="id-node-v3-15" elementRef="id-elem-art-logs" xsi:type="Element" x="1290" y="510" w="200" h="70"/>
+        <connection identifier="id-conn-v3-01" relationshipRef="id-rel-40" xsi:type="Relationship" source="id-node-v3-06" target="id-node-v3-07"/>
+        <connection identifier="id-conn-v3-02" relationshipRef="id-rel-49" xsi:type="Relationship" source="id-node-v3-01" target="id-node-v3-02"/>
+        <connection identifier="id-conn-v3-03" relationshipRef="id-rel-50" xsi:type="Relationship" source="id-node-v3-03" target="id-node-v3-02"/>
+        <connection identifier="id-conn-v3-04" relationshipRef="id-rel-51" xsi:type="Relationship" source="id-node-v3-03" target="id-node-v3-04"/>
+        <connection identifier="id-conn-v3-05" relationshipRef="id-rel-52" xsi:type="Relationship" source="id-node-v3-04" target="id-node-v3-05"/>
+        <connection identifier="id-conn-v3-06" relationshipRef="id-rel-53" xsi:type="Relationship" source="id-node-v3-05" target="id-node-v3-08"/>
+        <connection identifier="id-conn-v3-07" relationshipRef="id-rel-54" xsi:type="Relationship" source="id-node-v3-06" target="id-node-v3-08"/>
+        <connection identifier="id-conn-v3-08" relationshipRef="id-rel-55" xsi:type="Relationship" source="id-node-v3-08" target="id-node-v3-09"/>
+        <connection identifier="id-conn-v3-09" relationshipRef="id-rel-56" xsi:type="Relationship" source="id-node-v3-09" target="id-node-v3-10"/>
+        <connection identifier="id-conn-v3-10" relationshipRef="id-rel-57" xsi:type="Relationship" source="id-node-v3-10" target="id-node-v3-11"/>
+        <connection identifier="id-conn-v3-11" relationshipRef="id-rel-58" xsi:type="Relationship" source="id-node-v3-10" target="id-node-v3-12"/>
+        <connection identifier="id-conn-v3-12" relationshipRef="id-rel-59" xsi:type="Relationship" source="id-node-v3-10" target="id-node-v3-13"/>
+        <connection identifier="id-conn-v3-13" relationshipRef="id-rel-60" xsi:type="Relationship" source="id-node-v3-07" target="id-node-v3-10"/>
+        <connection identifier="id-conn-v3-14" relationshipRef="id-rel-61" xsi:type="Relationship" source="id-node-v3-10" target="id-node-v3-14"/>
+        <connection identifier="id-conn-v3-15" relationshipRef="id-rel-62" xsi:type="Relationship" source="id-node-v3-13" target="id-node-v3-15"/>
+      </view>
+      <view identifier="id-view-04-backup-topology" xsi:type="Diagram">
+        <name xml:lang="en">04 - Technology &amp; Deployment: Zero-Leak Encrypted Backup Topology</name>
+        <documentation xml:lang="en">Technology and Deployment viewpoint showing the three zero-leak encrypted backup transports (ssh push, local volume, ssh-pull), pre-flight overlap/mount/watchdog guards, pure-Go ssh-stdio bridge, and zero-secret status outputs.</documentation>
+        <node identifier="id-node-v4-01" elementRef="id-elem-tech-mac-host" xsi:type="Element" x="40" y="40" w="220" h="68"/>
+        <node identifier="id-node-v4-02" elementRef="id-elem-app-backup" xsi:type="Element" x="40" y="230" w="220" h="72"/>
+        <node identifier="id-node-v4-03" elementRef="id-elem-bk-guard" xsi:type="Element" x="320" y="80" w="220" h="68"/>
+        <node identifier="id-node-v4-04" elementRef="id-elem-bk-mount" xsi:type="Element" x="320" y="180" w="220" h="68"/>
+        <node identifier="id-node-v4-05" elementRef="id-elem-bk-watch" xsi:type="Element" x="320" y="280" w="220" h="68"/>
+        <node identifier="id-node-v4-06" elementRef="id-elem-tech-rsync" xsi:type="Element" x="320" y="380" w="220" h="72"/>
+        <node identifier="id-node-v4-07" elementRef="id-elem-bk-bridge" xsi:type="Element" x="600" y="240" w="220" h="72"/>
+        <node identifier="id-node-v4-08" elementRef="id-elem-tech-stage" xsi:type="Element" x="600" y="380" w="220" h="68"/>
+        <node identifier="id-node-v4-09" elementRef="id-elem-tech-ssh-push" xsi:type="Element" x="890" y="100" w="230" h="72"/>
+        <node identifier="id-node-v4-10" elementRef="id-elem-tech-ssh-pull" xsi:type="Element" x="890" y="240" w="230" h="72"/>
+        <node identifier="id-node-v4-11" elementRef="id-elem-tech-local-vol" xsi:type="Element" x="890" y="380" w="230" h="72"/>
+        <node identifier="id-node-v4-12" elementRef="id-elem-art-bstat" xsi:type="Element" x="890" y="500" w="230" h="68"/>
+        <connection identifier="id-conn-v4-01" relationshipRef="id-rel-63" xsi:type="Relationship" source="id-node-v4-02" target="id-node-v4-03"/>
+        <connection identifier="id-conn-v4-02" relationshipRef="id-rel-64" xsi:type="Relationship" source="id-node-v4-02" target="id-node-v4-04"/>
+        <connection identifier="id-conn-v4-03" relationshipRef="id-rel-65" xsi:type="Relationship" source="id-node-v4-02" target="id-node-v4-05"/>
+        <connection identifier="id-conn-v4-04" relationshipRef="id-rel-66" xsi:type="Relationship" source="id-node-v4-02" target="id-node-v4-06"/>
+        <connection identifier="id-conn-v4-05" relationshipRef="id-rel-67" xsi:type="Relationship" source="id-node-v4-06" target="id-node-v4-07"/>
+        <connection identifier="id-conn-v4-06" relationshipRef="id-rel-68" xsi:type="Relationship" source="id-node-v4-06" target="id-node-v4-08"/>
+        <connection identifier="id-conn-v4-07" relationshipRef="id-rel-69" xsi:type="Relationship" source="id-node-v4-07" target="id-node-v4-09"/>
+        <connection identifier="id-conn-v4-08" relationshipRef="id-rel-70" xsi:type="Relationship" source="id-node-v4-08" target="id-node-v4-11"/>
+        <connection identifier="id-conn-v4-09" relationshipRef="id-rel-71" xsi:type="Relationship" source="id-node-v4-07" target="id-node-v4-10"/>
+        <connection identifier="id-conn-v4-10" relationshipRef="id-rel-72" xsi:type="Relationship" source="id-node-v4-02" target="id-node-v4-12"/>
+        <connection identifier="id-conn-v4-11" relationshipRef="id-rel-73" xsi:type="Relationship" source="id-node-v4-01" target="id-node-v4-06"/>
+      </view>
+      <view identifier="id-view-05-data-crypto" xsi:type="Diagram">
+        <name xml:lang="en">05 - Information &amp; Cryptographic Data Architecture</name>
+        <documentation xml:lang="en">Information and Data viewpoint capturing dual-slot key unlocking (Slot 0 Secure Enclave + Slot 1 BIP39/Argon2id), VaultEnvelope v2.0 structure, decrypted EncryptedStore domain model, and companion operational artifacts.</documentation>
+        <node identifier="id-node-v5-01" elementRef="id-elem-art-slot0" xsi:type="Element" x="280" y="40" w="230" h="68"/>
+        <node identifier="id-node-v5-02" elementRef="id-elem-do-slot1" xsi:type="Element" x="580" y="40" w="230" h="68"/>
+        <node identifier="id-node-v5-03" elementRef="id-elem-do-env-outer" xsi:type="Element" x="280" y="165" w="230" h="68"/>
+        <node identifier="id-node-v5-04" elementRef="id-elem-do-env-payload" xsi:type="Element" x="580" y="165" w="230" h="68"/>
+        <node identifier="id-node-v5-05" elementRef="id-elem-do-store" xsi:type="Element" x="150" y="300" w="220" h="68"/>
+        <node identifier="id-node-v5-06" elementRef="id-elem-do-entry" xsi:type="Element" x="420" y="300" w="220" h="68"/>
+        <node identifier="id-node-v5-07" elementRef="id-elem-do-bkm" xsi:type="Element" x="690" y="300" w="220" h="68"/>
+        <node identifier="id-node-v5-08" elementRef="id-elem-do-hist" xsi:type="Element" x="420" y="415" w="220" h="68"/>
+        <node identifier="id-node-v5-09" elementRef="id-elem-art-snap" xsi:type="Element" x="30" y="535" w="205" h="68"/>
+        <node identifier="id-node-v5-10" elementRef="id-elem-art-secrc" xsi:type="Element" x="255" y="535" w="205" h="68"/>
+        <node identifier="id-node-v5-11" elementRef="id-elem-art-logs" xsi:type="Element" x="480" y="535" w="205" h="68"/>
+        <node identifier="id-node-v5-12" elementRef="id-elem-art-kdbx" xsi:type="Element" x="705" y="535" w="205" h="68"/>
+        <node identifier="id-node-v5-13" elementRef="id-elem-art-bstat" xsi:type="Element" x="930" y="535" w="205" h="68"/>
+        <connection identifier="id-conn-v5-01" relationshipRef="id-rel-74" xsi:type="Relationship" source="id-node-v5-01" target="id-node-v5-04"/>
+        <connection identifier="id-conn-v5-02" relationshipRef="id-rel-75" xsi:type="Relationship" source="id-node-v5-02" target="id-node-v5-04"/>
+        <connection identifier="id-conn-v5-03" relationshipRef="id-rel-76" xsi:type="Relationship" source="id-node-v5-03" target="id-node-v5-02"/>
+        <connection identifier="id-conn-v5-04" relationshipRef="id-rel-77" xsi:type="Relationship" source="id-node-v5-03" target="id-node-v5-04"/>
+        <connection identifier="id-conn-v5-05" relationshipRef="id-rel-78" xsi:type="Relationship" source="id-node-v5-05" target="id-node-v5-04"/>
+        <connection identifier="id-conn-v5-06" relationshipRef="id-rel-79" xsi:type="Relationship" source="id-node-v5-05" target="id-node-v5-06"/>
+        <connection identifier="id-conn-v5-07" relationshipRef="id-rel-80" xsi:type="Relationship" source="id-node-v5-06" target="id-node-v5-08"/>
+        <connection identifier="id-conn-v5-08" relationshipRef="id-rel-81" xsi:type="Relationship" source="id-node-v5-07" target="id-node-v5-06"/>
+        <connection identifier="id-conn-v5-09" relationshipRef="id-rel-82" xsi:type="Relationship" source="id-node-v5-03" target="id-node-v5-09"/>
+        <connection identifier="id-conn-v5-10" relationshipRef="id-rel-83" xsi:type="Relationship" source="id-node-v5-03" target="id-node-v5-10"/>
+        <connection identifier="id-conn-v5-11" relationshipRef="id-rel-84" xsi:type="Relationship" source="id-node-v5-03" target="id-node-v5-11"/>
+        <connection identifier="id-conn-v5-12" relationshipRef="id-rel-85" xsi:type="Relationship" source="id-node-v5-05" target="id-node-v5-12"/>
+        <connection identifier="id-conn-v5-13" relationshipRef="id-rel-86" xsi:type="Relationship" source="id-node-v5-07" target="id-node-v5-13"/>
+      </view>
+    </diagrams>
+  </views>
+</model>

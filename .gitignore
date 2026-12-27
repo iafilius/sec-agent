@@ -1,6 +1,9 @@
 # Build binaries & packages
 /sec
 /sec-agent
+/gui
+/main
+/_CodeSignature/
 /dist/
 sec_test_bin
 sec_migration_test_bin
@@ -19,8 +22,9 @@ sec_migration_test_bin2
 .DS_Store
 .arjan/
 
-# Internal private documentation
+# Internal private documentation & local privacy blocklist
 docs/internal/
+.private/
 
 # Generated OpenSpec skill copies
 .agents/skills/openspec-*

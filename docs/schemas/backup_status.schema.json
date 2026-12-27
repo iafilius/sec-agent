@@ -1,0 +1,309 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/iafilius/sec-agent/docs/schemas/backup_status.schema.json",
+  "title": "sec-agent Zero-Leak Encrypted Backup Status Document Schema",
+  "description": "JSON Schema for destination-side machine-readable backup status manifests (<dest_base>/backup_status_<slug>.json, paired with backup_status_<slug>.md). Intentionally contains zero credentials, private keys, vault paths, or profile names. Mirrors BackupStatusDocument and nested types in cmd/sec-agent/backup_status.go.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "sec_agent_version",
+    "job_name",
+    "folder_alias",
+    "transport",
+    "source",
+    "destination",
+    "rsync",
+    "file_handling",
+    "reconstruct_command",
+    "last_run",
+    "recent_runs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Backup status document schema version (currently 1)."
+    },
+    "sec_agent_version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Version string of sec-agent that generated this status document (e.g. \"v2.24.0\")."
+    },
+    "job_name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Logical backup manifest job identifier (without vault prefix or profile name)."
+    },
+    "folder_alias": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Human-readable folder alias or derived slug for this synchronized folder."
+    },
+    "transport": {
+      "type": "string",
+      "enum": [
+        "ssh",
+        "ssh-pull",
+        "local"
+      ],
+      "description": "Effective zero-leak encrypted backup transport mode: SSH push ('ssh'), SSH pull ('ssh-pull'), or local mounted volume ('local')."
+    },
+    "source": {
+      "$ref": "#/$defs/backupStatusSource"
+    },
+    "destination": {
+      "$ref": "#/$defs/backupStatusDestination"
+    },
+    "rsync": {
+      "$ref": "#/$defs/backupStatusRsync"
+    },
+    "file_handling": {
+      "$ref": "#/$defs/backupStatusFileHandling"
+    },
+    "reconstruct_command": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Clean, copy-pasteable POSIX rsync command reproducing the effective synchronization without opaque placeholders or credentials."
+    },
+    "last_run": {
+      "$ref": "#/$defs/backupRunRecord",
+      "description": "Outcome record for the most recent backup execution attempt."
+    },
+    "last_success": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/backupRunRecord"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Outcome record for the most recent successful run, preserved across subsequent failed runs (omitted or null if no run has succeeded yet)."
+    },
+    "recent_runs": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "$ref": "#/$defs/backupRunRecord"
+      },
+      "description": "Rolling newest-first history of up to 5 recent backup runs."
+    }
+  },
+  "$defs": {
+    "backupStatusSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "host",
+        "path"
+      ],
+      "properties": {
+        "host": {
+          "type": "string",
+          "description": "Source hostname or local host identifier."
+        },
+        "path": {
+          "type": "string",
+          "description": "Canonical source directory path."
+        },
+        "fs_type": {
+          "type": "string",
+          "description": "Detected macOS/OS filesystem type of the source path (e.g. apfs, exfat, smbfs, nfs)."
+        }
+      }
+    },
+    "backupStatusDestination": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "history_dir_pattern",
+        "latest_history_dir",
+        "latest_log_file"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Canonical destination directory path."
+        },
+        "history_dir_pattern": {
+          "type": "string",
+          "description": "Template pattern showing where overwritten file history is archived (e.g. \"/Volumes/BackupNAS/Docs-History/<YYYY-MM-DD>\")."
+        },
+        "latest_history_dir": {
+          "type": "string",
+          "description": "Exact dated history directory path used by the latest run."
+        },
+        "latest_log_file": {
+          "type": "string",
+          "description": "Path to the rsync log file generated for the latest run."
+        }
+      }
+    },
+    "backupStatusRsync": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "flags",
+        "includes",
+        "excludes",
+        "modify_window",
+        "partial_dir",
+        "sparse",
+        "delete",
+        "timeout_sec"
+      ],
+      "properties": {
+        "flags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Effective rsync CLI flags (e.g. [\"-rt\", \"--partial\", \"--partial-dir=.rsync-partial\", \"--modify-window=2\", \"-b\", \"--backup-dir=...\" ])."
+        },
+        "includes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Effective rsync include patterns (currently empty array when unused)."
+        },
+        "excludes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Merged, deduplicated rsync exclude patterns (always includes macOS AppleDouble pattern \"._*\")."
+        },
+        "modify_window": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Timestamp comparison tolerance window in seconds (--modify-window, default 2 for ExFAT/SMB compatibility)."
+        },
+        "partial_dir": {
+          "type": "string",
+          "description": "Relative directory name used for resumable partial transfers (default \".rsync-partial\")."
+        },
+        "sparse": {
+          "type": "boolean",
+          "description": "Whether sparse file handling (-S) is enabled for VM images and large sparse containers."
+        },
+        "delete": {
+          "type": "boolean",
+          "description": "Whether --delete is enabled on the destination (false by design to prevent destructive propagation)."
+        },
+        "timeout_sec": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Effective rsync I/O timeout in seconds (0 if unset)."
+        },
+        "no_progress_timeout": {
+          "type": "string",
+          "description": "Active no-progress watchdog duration string (e.g. \"15m0s\", omitted when disabled)."
+        },
+        "remote_rsync_bin": {
+          "type": "string",
+          "description": "Remote rsync binary path invoked on SSH/SSH-pull targets (omitted for local transport)."
+        }
+      }
+    },
+    "backupStatusFileHandling": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "when_newer_or_changed",
+        "when_deleted_at_source",
+        "timestamps"
+      ],
+      "properties": {
+        "when_newer_or_changed": {
+          "type": "string",
+          "description": "Human-readable policy for updated files (archived to --backup-dir before overwrite)."
+        },
+        "when_deleted_at_source": {
+          "type": "string",
+          "description": "Human-readable policy for files removed at source (retained on destination)."
+        },
+        "timestamps": {
+          "type": "string",
+          "description": "Human-readable timestamp preservation semantics (mtime with modify-window)."
+        }
+      }
+    },
+    "backupRunRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "started_at",
+        "finished_at",
+        "duration_sec",
+        "status",
+        "exit_code",
+        "attempts",
+        "transferred_files",
+        "skipped_non_regular",
+        "history_dir",
+        "log_file"
+      ],
+      "properties": {
+        "started_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "RFC3339 timestamp when folder synchronization started."
+        },
+        "finished_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "RFC3339 timestamp when folder synchronization finished."
+        },
+        "duration_sec": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Elapsed wall-clock duration in whole seconds."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "ok(vanished)",
+            "failed",
+            "failed(suspected-stall)"
+          ],
+          "description": "Terminal outcome label for the backup run."
+        },
+        "exit_code": {
+          "type": "integer",
+          "description": "Process exit code returned by rsync (0 for success, 24 for vanished source files)."
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Total retry attempts executed before completion or failure."
+        },
+        "transferred_files": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of files transferred during the run."
+        },
+        "skipped_non_regular": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Count of non-regular files (e.g. sockets, FIFOs, symlinks) skipped by rsync."
+        },
+        "history_dir": {
+          "type": "string",
+          "description": "Dated backup history directory path used during this run."
+        },
+        "log_file": {
+          "type": "string",
+          "description": "Rsync log file path produced during this run."
+        },
+        "error": {
+          "type": "string",
+          "description": "Redacted error summary when status indicates failure (omitted on success)."
+        }
+      }
+    }
+  }
+}

@@ -6,7 +6,7 @@ version: v2.24.0
 
 # sec-agent Secrets Management Integration (v2.24.0)
 
-This skill enables AI coding agents and autonomous assistants to use the `sec-agent` CLI tool (v1.9.4+) to securely retrieve credentials, run application build/test/terraform pipelines in isolated process environments, migrate dotenv configuration files, install integration skills across IDEs, inspect point-in-time snapshots (`sec snapshot`), and manage KeePassXC `.kdbx` backups on macOS.
+This skill enables AI coding agents and autonomous assistants to use the `sec-agent` CLI tool (`v2.24.0`, alias `sec`) to securely retrieve credentials, run application build/test/terraform pipelines in isolated process environments, migrate dotenv configuration files, install integration skills across IDEs, inspect and prune point-in-time snapshots (`sec snapshot`), execute minimal-footprint SSH, memory-piped scripts, and zero-leak encrypted backups, and manage KeePassXC `.kdbx` backups on macOS.
 
 ---
 
@@ -50,14 +50,15 @@ When operating in a workspace that uses `sec-agent` (indicated by a `.secrc` fil
      3. **Execute Vault-Free Work**: Proceed with all offline tasks immediately (e.g. code editing, refactoring, local unit tests, linting, formatting, documentation, git staging).
      4. **Frictionless Resumption**: When secrets are required or the operator sends a message in chat, prompt:
         `"Biometric prompt timed out while you were away. Please run 'sec open' (or approve Touch ID) to proceed with [remaining tasks]."`
-   * **Exit Code Reference**:
-     * `0`: Success / Unlocked
-     * `1`: User Canceled (`LAErrorUserCancel` / dialog dismissed)
-     * `2`: Invalid CLI syntax or biometrics unavailable
-     * `3`: Vault locked / daemon not running
-     * `4`: `ERR_BIOMETRIC_TIMEOUT` (120s expired, operator AFK — trigger deferral protocol)
-     * `5`: `ERR_BIOMETRIC_LOCKOUT` (OS requires passcode reset before biometrics re-arm)
-     * `6`: `ERR_BIOMETRIC_FAILED` (sensor rejected fingerprint)
+   * **Authoritative Exit Code Reference** (verified against `cmd/sec-agent/main.go` and `internal/biometrics/biometrics.go`):
+     * `0`: Success / Vault unlocked (`AuthSuccess`)
+     * `1`: General/runtime error or user canceled Touch ID dialog (`ErrUserCanceled`)
+     * `2`: Secret not found (`ErrSecretNotFound`), invalid CLI arguments/production confirmation required (`INVALID_ARGUMENTS` / `PROD_MUTATION_CONFIRMATION_REQUIRED`), or biometric hardware unavailable (`ErrUnavailable`)
+     * `3`: Vault locked or daemon not running (`DAEMON_NOT_RUNNING` / `SESSION_LOCKED` — run `sec open`)
+     * `4`: `BIOMETRIC_TIMEOUT` (`ErrTimeout`, 120s expired, operator AFK — trigger task deferral protocol)
+     * `5`: `BIOMETRIC_LOCKOUT` (`ErrLockout`, OS requires macOS login password before Touch ID re-arms)
+     * `6`: `BIOMETRIC_FAILED` (`ErrAuthFailed`, sensor rejected fingerprint)
+     * `78`: `INTERACTIVE_BLOCKER` (`EX_CONFIG`, TTY safety lock reached in non-interactive environment — requires physical terminal)
 
 ### 1.2. Pre-flight Initialization Guard (`sec-agent init`)
 When running `sec-agent` on a fresh workstation or uninitialized environment:
@@ -197,8 +198,8 @@ The CLI verifies SHA-256 integrity hashes, updates files to the current binary r
 
 ## 3. Point-in-Time Vault Snapshots & Disaster Recovery (`sec-agent snapshot`)
 
-### 3.1. Vault Snapshot Inspection & Restoration
-`sec-agent` maintains indexed `.enc` snapshots in `~/.config/sec-agent/snapshots/<profile>/` with master key SHA-256 fingerprinting (`sha256:16hex`) and secret count metadata.
+### 3.1. Vault Snapshot Inspection, Retention & Restoration
+`sec-agent` maintains indexed `.enc` snapshots in `~/.config/sec-agent/snapshots/<profile>/` with master key SHA-256 fingerprinting (`sha256:16hex`) and secret count metadata. Vault writes automatically prune older snapshots per profile, keeping the newest `DefaultMaxSnapshots = 25` by default (override via `SEC_MAX_SNAPSHOTS`).
 
 ```bash
 # List all point-in-time snapshots with key matching & secret counts
@@ -209,6 +210,9 @@ sec-agent snapshot create [--comment "note"]
 
 # Restore an internal point-in-time snapshot (creates pre-restore safety copy automatically)
 sec-agent snapshot restore <SNAPSHOT_ID> [--force]
+
+# Prune older snapshots beyond the retention limit (default 25 per profile)
+sec-agent snapshot prune [--keep <n>] [--all]
 
 # Import external portable KeePassXC archives (.kdbx, .json, .csv)
 sec-agent backup import <file.kdbx> [--merge | --overwrite]
@@ -255,7 +259,8 @@ sec-agent v2.0+ utilizes a **LUKS-Style Dual Key-Slot Architecture**:
 
 ### 4.2. Centralized Source Governance & Feedback Protocol
 * **NEVER edit installed `SKILL.md` files directly** inside target installation folders (e.g., `~/.gemini/config/skills/`, `.agents/skills/`, or `.cursor/rules/`).
-* **Record Improvements Centrally**: When an AI assistant or developer discovers skill improvements, record suggestions in `docs/SEC_TOOL_FEEDBACK.md` within the `secure_secrets` repository. Canonical changes are made centrally in `secure_secrets/docs/skills/sec-agent-integration/SKILL.md` and propagated via `sec-agent skill update`.
+* **Sole Canonical Embedded SSOT**: `cmd/sec-agent/SKILL.md` is the sole canonical Single Source of Truth embedded directly into the `sec-agent` Go binary via `//go:embed SKILL.md`. Propagate updates across all tracked IDEs via `sec-agent skill update`.
+* **Feedback & Proposals**: Run `sec feedback` (or `sec feedback --example`) to generate structured enhancement or bug-report proposals for the upstream repository (`https://github.com/iafilius/sec-agent`).
 
 ---
 
@@ -379,30 +384,30 @@ sec-agent mv old-path/ new-path/ --prefix
 ```
 * **`sec get` always prints the real value to stdout, in any context** — there is no automatic masking for non-interactive/piped consumers (including AI agent tool-call terminals). Prefer `sec run -- <cmd>` or env-injection for scripts/agents; reserve `sec get` for deliberate human/`--raw` use.
 
-### 5.9. Environment Isolation & Safety Badges
+### 5.11. Environment Isolation & Safety Badges
 ```bash
-sec-agent profile set-env prod --profile my-project-prod
-sec-agent run --confirm-prod --profile my-project-prod -- terraform apply
+sec-agent profile set-env prod --profile acme-prod
+sec-agent run --confirm-prod --profile acme-prod -- terraform apply
 ```
 
-### 5.10. Time-Bound Secret Leases & Revocation (`sec-agent lease`)
+### 5.12. Time-Bound Secret Leases & Revocation (`sec-agent lease`)
 ```bash
 # Grant a 15-minute temporary lease token for an AI subagent
-lease_token=$(sec-agent lease my-project-dev/vco_token --ttl 15m)
+lease_token=$(sec-agent lease acme-dev/api_token --ttl 15m)
 
 # Revoke temporary lease token immediately upon task completion
 sec-agent lease revoke $lease_token
 ```
 Delegate temporary credential access to subagents with **zero credential lingering**.
 
-### 5.11. Real-Time Secret Redaction, Derived Encodings & Hex Protection (`sec-agent run --redact` & `sec-agent redact`)
+### 5.13. Real-Time Secret Redaction, Derived Encodings & Hex Protection (`sec-agent run --redact` & `sec-agent redact`)
 ```bash
 # Dynamic stream redaction: Automatically replaces all injected vault secrets in child stdout/stderr
 # with '[REDACTED_BY_SEC]' using buffer-boundary-aware sliding window streaming
 sec-agent run --redact -- make testacc
 
 # Run with key filters and stream redaction
-sec-agent run --allow-keys VCO_URL,VCO_TOKEN --redact -- make test-unit
+sec-agent run --allow-keys API_URL,API_TOKEN --redact -- make test-unit
 
 # Inline URI replacement: In-memory argument replacement for legacy tools requiring password flags (-p)
 sec-agent run -- ./legacy_tool -p "sec://db/password"
@@ -413,7 +418,7 @@ cat application.log | sec-agent redact
 * **Derived Encodings Redaction (Base64 & URL-Encoded)**: In both `sec run --redact` and `sec redact`, `sec-agent` automatically expands active profile secrets into their standard Base64-encoded strings (`Authorization: Basic ...`, `Bearer ...`) and URL-encoded query/path variants (`%2F`, `%2B`, `%3D`). Subprocess stdout/stderr containing these derived encodings are sanitized automatically (`[REDACTED_BY_SEC]` in `sec run`, or `[REDACTED_SEC_SECRET:<name> (base64)]` / `[REDACTED_SEC_SECRET:<name> (url-encoded)]` in `sec redact`), preventing credential exposure during verbose HTTP client traces.
 * **Hex Collision & Git SHA Protection**: When a vault secret consists of hexadecimal characters (e.g. `c0ffee` or an 8-char hex token), word boundary heuristics verify adjacent characters. Matches that are substrings of longer 40-character Git commit SHAs or 64-character SHA-256 package digests are recognized as collisions and preserved intact, preventing log corruption and false-positive pre-commit blocks.
 
-### 5.12. Ephemeral Temporary File Injection (`sec-agent run --temp-file`)
+### 5.14. Ephemeral Temporary File Injection (`sec-agent run --temp-file`)
 Many production tools (`curl`, `kubectl`, `helm`, Docker, cloud SDKs) require physical credential files on disk rather than environment variables or command-line arguments:
 
 ```bash
@@ -437,7 +442,7 @@ sec-agent run --temp-file CONFIG_FILE=templates/agent.yaml.tmpl -- ./agent-daemo
 * **Flexible Target Resolution**: Targets can be a direct vault key (`auth/netrc`), an inline mustache template (`{{auth/username}}:{{auth/password}}`), or a local template file on disk.
 * **Stream Redaction Integration**: Contents of all generated temporary files are automatically registered with the stream redactor so accidental echoes or verbose traces are masked in stdout/stderr.
 
-### 5.13. Native Pure Go SSH Client, Automated Key Ingestion & Host Sanitizer (`sec-agent ssh`)
+### 5.15. Native Pure Go SSH Client, Automated Key Ingestion & Host Sanitizer (`sec-agent ssh`)
 `sec-agent` provides a built-in pure Go SSH client that authenticates directly using credentials stored in the active vault—completely eliminating the need for external `sshpass` utilities on macOS/Linux. Native Go SSH execution is the default engine for both password and private key authentication, executing entirely in memory without writing keys to disk or `/tmp`.
 
 ```bash
@@ -489,7 +494,7 @@ sec-agent ssh switch1 --update-host-key -- "uptime"
 # Insecure bypass (ignores host key verification; does not mutate vault):
 sec-agent ssh switch1 --insecure -- "uptime"
 
-# Delegated OpenSSH fallback with zero-trace known_hosts suppression:
+# Delegated OpenSSH fallback with minimal-footprint known_hosts suppression:
 sec-agent ssh switch1 --openssh --no-trace -- "uptime"
 ```
 * **Native Pure Go Default**: Connects directly in-process via `golang.org/x/crypto/ssh` for both password and key authentication without invoking external `/usr/bin/ssh` or `sshpass`.
@@ -499,67 +504,67 @@ sec-agent ssh switch1 --openssh --no-trace -- "uptime"
 * **Workstation `known_hosts` Forensic Sanitizer (`sec ssh sanitize [<target>] [--all]`)**: Purges target hostnames, IPs, and port variants from `~/.ssh/known_hosts`. Accurately evaluates and scrubs both cleartext entries and OpenSSH HMAC-SHA1 hashed entries (`|1|<salt>|<hash>`) and unlinks lingering `~/.ssh/known_hosts.old` backups.
 * **Single-Step Remote Onboarding (`sec ssh init --import-key <path> [--shred] [--keep-pub]`)**: Onboards remote nodes, stores private keys directly into vault, shreds plaintext key and companion `.pub` files from disk, and sanitizes historical `known_hosts` in a single command without persisting local filesystem paths in `.secrc`.
 * **Vault-Backed Host Key Pinning (TOFU)**: Public host key SHA-256 fingerprints are pinned into encrypted vault storage (`ssh/<target>/host_fingerprint`). If a host key changes, connection aborts immediately with `HOST_KEY_MISMATCH` to prevent MitM attacks.
-* **Zero-Trace OpenSSH Delegation (`--no-trace`)**: When delegating to system OpenSSH via `--openssh`, `--no-trace` injects `-o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -o LogLevel=ERROR -o IdentitiesOnly=yes`, leaving zero host traces in `~/.ssh/known_hosts`.
+* **Minimal-Footprint OpenSSH Delegation (`--no-trace`)**: When delegating to system OpenSSH via `--openssh`, `--no-trace` injects `-o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -o LogLevel=ERROR -o IdentitiesOnly=yes` to prevent host and endpoint metadata leakage into `~/.ssh/known_hosts`.
 * **Exit Code Propagation**: Remote command exit codes (`exitErr.ExitStatus()`) propagate directly to the calling shell.
 
-### 5.14. Companion Metadata Environment Variables
+### 5.16. Companion Metadata Environment Variables
 Stored secret metadata (e.g. `subnet=192.168.31.0/24`, `gateway=192.168.31.1`) is automatically exported as companion environment variables (`<KEY>_<META_KEY>`) during `sec run`:
 - `ROUTER_ADMIN="<secret>"`
 - `ROUTER_ADMIN_SUBNET="192.168.31.0/24"`
 - `ROUTER_ADMIN_GATEWAY="192.168.31.1"`
 
-### 5.14. Remote Configuration Drift Verification (`sec-agent check --remote`)
+### 5.17. Remote Configuration Drift Verification (`sec-agent check --remote`)
 ```bash
 # Compare live remote OpenWrt UCI settings or environment variables against vault keys (zero plaintext leak)
 sec-agent check --remote root@192.168.31.1 --uci wireless.wifinet_dev_5g.key=wifi/passphrase
 sec-agent check --remote deploy@api.prod --env API_TOKEN=prod/api_token
 ```
 
-### 5.15. Ephemeral SSH Agent & Vault Key Injection (`sec-agent run --ssh-key` & `--ssh-key-secret`)
+### 5.18. Ephemeral SSH Agent & Vault Key Injection (`sec-agent run --ssh-key` & `--ssh-key-secret`)
 ```bash
 # Launch ephemeral in-memory SSH agent with filesystem key and vault passphrase:
-sec-agent run --ssh-key ~/.ssh/id_ed25519_ax3600 \
-              --ssh-passphrase-key router-ax3600-prod/ssh/key_passphrase \
+sec-agent run --ssh-key ~/.ssh/id_ed25519_edge \
+              --ssh-passphrase-key edge-router-prod/ssh/key_passphrase \
               -- ssh root@192.168.31.1 "uci show"
 
 # Launch ephemeral in-memory SSH agent directly from vault-stored private key (zero disk files):
-sec-agent run --ssh-key-secret ssh/ax3600/key -- git clone git@github.com:org/repo.git
+sec-agent run --ssh-key-secret ssh/edge-router/key -- git clone git@github.com:org/repo.git
 ```
 * **In-Memory Agent**: Spins up an in-process ephemeral SSH agent, populates it from vault bytes in RAM, sets `SSH_AUTH_SOCK` for the child command, and cleanly terminates the agent on exit.
 
-### 5.16. Stdin Stream Injection & Redaction (`sec-agent stream`)
+### 5.19. Stdin Stream Injection & Redaction (`sec-agent stream`)
 ```bash
 # Evaluate {{key_path}} placeholders in-memory without process table (ps aux) exposure
-sec-agent stream --template "uci set network.wg0.private_key='{{router-ax3600-prod/nordvpn/private_key}}'" \
+sec-agent stream --template "uci set network.wg0.private_key='{{edge-router-prod/vpn/private_key}}'" \
   | ssh root@192.168.31.1 "cat | sh"
 ```
 
-### 5.17. Multi-Profile Inheritance (`extends` in `.secrc`)
+### 5.20. Multi-Profile Inheritance (`extends` in `.secrc`)
 ```json
 {
-  "profile": "router-ax3600-prod",
+  "profile": "edge-router-prod",
   "extends": "global-shared"
 }
 ```
 Child profiles recursively fallback to parent profile stores for missing keys.
 
-### 5.18. Dynamic Flag Aliases (`flag_aliases` in `.secrc`)
+### 5.21. Dynamic Flag Aliases (`flag_aliases` in `.secrc`)
 ```json
 {
   "flag_aliases": {
-    "router-ax3600-prod/nordvpn/access_token": "-t"
+    "edge-router-prod/vpn/access_token": "-t"
   }
 }
 ```
 Automatically injects credentials as command-line flags into subprocess arguments.
 
-### 5.19. Network Host Reachability Guard (`sec-agent check --ping-host`)
+### 5.22. Network Host Reachability Guard (`sec-agent check --ping-host`)
 ```bash
 # Pre-flight TCP connectivity verification (<50ms)
 sec-agent check --ping-host 192.168.31.1:22
 ```
 
-### 5.20. Full Record Metadata Preservation Standard
+### 5.23. Full Record Metadata Preservation Standard
 When migrating credentials from external vaults (KeePassXC, 1Password, Bitwarden) into `sec-agent`:
 1. **Never limit extraction to `username` and `password` alone.**
 2. **Preserve URLs and Notes:** Store `<profile>/<entry>/url` and `<profile>/<entry>/notes`.
@@ -568,80 +573,80 @@ When migrating credentials from external vaults (KeePassXC, 1Password, Bitwarden
 5. **Full KDBX Import:** Use `sec-agent restore <file.kdbx> --merge --full-metadata --profile <p>` to preserve all `URL`, `Notes`, and `StringData` attributes.
 6. **Zero-Disk Exposure Stdin Import:** Pass `-` as the file path (`cat vault.kdbx | sec-agent restore - --password <pass> --full-metadata --merge`) to stream and parse raw KeePassXC databases directly in memory without writing intermediate files to disk.
 
-### 5.21. AI & User Feedback Guidance Protocol (`sec-agent feedback`)
+### 5.24. AI & User Feedback Guidance Protocol (`sec-agent feedback`)
 When users request new features or report friction during tool usage:
 1. **Run `sec-agent feedback` / `sec-agent feedback --example`**: Fetch structured feedback guidelines, client environment fingerprint, situation sketch format, and impact tier template.
 2. **Always Document Operational Rationale & Diagnostics:** Capture the exact problem statement, client runtime telemetry (code editor, AI assistant/extension, model, tool execution mode), an ASCII situation sketch of the flow and friction point, impact classification (Critical Security Leak vs. Boundary vs. Agent Friction vs. Token Waste), and real-world usecases.
 3. **High Quality OpenSpec Proposals:** Create clear, well-motivated OpenSpec proposals (`proposal.md`, `design.md`, `specs/`, `tasks.md`) detailing the operational motivation before implementing.
 4. **Proactive Feedback Escalation Directive**: Whenever an AI agent encounters unexpected CLI errors, unhandled edge-cases (e.g. envelope nesting anomalies), process lockouts, or has to perform an undocumented workaround, the agent **MUST** surface the friction point to the user and offer to generate a structured feedback proposal using `sec-agent feedback --example`. Never silently swallow or ignore tooling friction.
 
-### 5.22. Secret Version History & Soft-Delete Recovery Protocol
+### 5.25. Secret Version History & Soft-Delete Recovery Protocol
 1. **View Secret History:** Use `sec-agent history <path>` to review past version snapshots, timestamps, and comments before updating or troubleshooting.
 2. **Non-Destructive Rollbacks:** Use `sec-agent rollback <path> --version N` to revert a secret key to a previous version snapshot without losing current data.
 3. **Soft-Delete Safety:** `sec-agent rm <path>` soft-deletes keys by default. List soft-deleted secrets using `sec-agent ls --trash` and un-delete keys using `sec-agent restore-deleted <path>`. Use `sec-agent rm <path> --permanent` only when hard erasure is explicitly requested.
 
-### 5.23. High-Volume Performance & Memory Guardrail Protocol
+### 5.26. High-Volume Performance & Memory Guardrail Protocol
 1. **Scoped Prefix Queries:** For vaults containing over 10,000 secret keys, always pass `<prefix>` namespace arguments to `sec-agent ls <prefix>` or `sec-agent get <prefix> --record` to leverage pre-allocated capacity maps and reduce IPC buffer memory spikes.
 2. **RAM Guardrail Protection:** The background daemon operates under a 256 MB soft memory limit (`debug.SetMemoryLimit`). If a query triggers `RESOURCE_EXHAUSTED` error, break down bulk exports using scoped prefix filters (`sec-agent ls prod/services`).
 
-### 5.24. macOS MenuBar GUI Utility & Access Hygiene Protocol
-1. **Menu Bar GUI (`sec-agent-gui`)**: Launch `sec-agent-gui` for visual secret hierarchy inspection, real-time TTL countdown timer, active profile selector dropdown (`default`, `dev`, `staging`, `prod`), and single-click copy actions with 15s clipboard auto-wipe.
+### 5.27. Hardened Web GUI (`sec-agent gui` / `SecAgent.app`) & Access Hygiene Protocol
+1. **Local Web GUI (`sec-agent gui` / `SecAgent.app`)**: Launch `sec-agent gui` (or `/Applications/SecAgent.app`) to serve the hardened local HTTP/JSON REST inspector on `127.0.0.1:9876` (single-use launch token exchanged for an `HttpOnly; SameSite=Strict` session cookie + `X-Tab-ID` 6-second heartbeat for single-tab enforcement) for visual secret hierarchy inspection, real-time TTL countdown, active profile selection, and single-click copy with 15s clipboard auto-wipe.
 2. **Detailed Audit Dump (`sec-agent ls -l`)**: Execute `sec-agent ls -l` to display creation, modification, and last access timestamps (`LastAccessed`), version numbers, and read counts in a clean terminal table.
 3. **Stale Credential Audit (`sec-agent ls --stale <days>`)**: Run `sec-agent ls --stale 30` to identify credentials unread for >30 days for routine vault hygiene and soft-delete cleanup.
 4. **Profile-Aware Export (`sec-agent export --all-profiles --format json`)**: Use `--all-profiles` or `--envelope` to include top-level envelope metadata (`profile`, `database_file`, `exported_at`) so exported backups preserve database origin when imported into different environments.
 
-### 5.25. Workspace Vault Isolation & High-Level Schema Design Protocol
+### 5.28. Workspace Vault Isolation & High-Level Schema Design Protocol
 When initializing secret management for a new workspace or migrating an existing project:
-1. **Design High-Level Schema First**: Establish a domain taxonomy (`<domain>/<entity>/<attribute>`, e.g., `orchestrator/vco_url`, `bgp/inbound_password`) before populating secrets.
+1. **Design High-Level Schema First**: Establish a domain taxonomy (`<domain>/<entity>/<attribute>`, e.g., `payment-api/base_url`, `database/primary_password`) before populating secrets.
 2. **Dedicated Workspace Profile**: Always create a `.secrc` file in the project root targeting a dedicated profile (`"profile": "<project>-dev"`).
 3. **Use Relative Keys (`"prefix": ""`)**: Set `"prefix": ""` in `.secrc` so keys resolve to clean relative paths inside dedicated stores (`secrets_<profile>.enc`) without double-scoping.
-444: 4. **Hygienic Migration & Context Purge Protocol**: Once credentials are enrolled in `sec-agent`, the agent must immediately offer to sanitize and delete any temporary plaintext files (e.g. `prompt.txt`, `.env`, temporary notes) and commit to zero in-memory plaintext string retention, exclusively relying on dynamic `sec-agent run` environment injection. Follow `docs/VAULT_DESIGN_AND_PROJECT_MIGRATION_GUIDE.md` to purge legacy keys from `secrets.enc` (default profile) and remove old socket files.
+4. **Hygienic Migration & Context Purge Protocol**: Once credentials are enrolled in `sec-agent`, the agent must immediately offer to sanitize and delete any temporary plaintext files (e.g. `prompt.txt`, `.env`, temporary notes) and commit to zero in-memory plaintext string retention, exclusively relying on dynamic `sec-agent run` environment injection. Follow `docs/workspace_and_migration_guide.md` to purge legacy keys from `secrets.enc` (default profile) and remove old socket files.
 
-### 5.26. Granular Storage Cleanup & Security Scorecard Protocol (v2.3.0)
+### 5.29. Granular Storage Cleanup & Security Scorecard Protocol
 1. **Preview Before Deleting (`sec cleanup --dry-run`)**: Execute `sec cleanup --dry-run` to preview all historical rolling backup snapshots (`secrets*.enc.<timestamp>`), legacy `.bak` files, and orphaned `.sock` / `.pid` files along with a list of `🛡️ Protected Active Vaults` that are guaranteed to remain untouched.
 2. **Purge Obsolete Snapshots (`sec cleanup`)**: Execute `sec cleanup` to delete identified snapshot files and reclaim disk space.
 3. **Inspect Security Scorecard (`sec status`)**: Check vault schema (`v2.0 Dual-Slot Envelope` vs `v1.0 Legacy`) and active Secure Enclave policy (`BiometryCurrentSet`).
 4. **Offline Recovery Seed Preparation**: Ensure users save their 24-word Argon2id recovery seed phrase generated during `sec init` or `sec session recover` in an offline safe location.
 
-### 5.27. v2.0 Unified Seed Migration & Seed Rotation Protocol
-1. **Unified Seed Migration (`sec migrate-v2 --seed "<mnemonic>"`)**: Use `--seed "<mnemonic>"` flag when performing v2.0 vault migrations to bind all workstation profile stores (`default`, `dev`, `prod`, `router-ax3600-prod`) to a single 24-word BIP39 recovery seed.
+### 5.30. v2.0 Unified Seed Migration & Seed Rotation Protocol
+1. **Unified Seed Migration (`sec migrate-v2 --seed "<mnemonic>"`)**: Use `--seed "<mnemonic>"` flag when performing v2.0 vault migrations to bind all workstation profile stores (`default`, `dev`, `prod`, `edge-router-prod`) to a single 24-word BIP39 recovery seed.
 2. **Seed Rotation (`sec session rotate-seed`)**: Rotate or change recovery seed phrases across all active v2.0 profile stores in a single operation without invalidating Touch ID Keychain items.
 3. **Actionable Un-bricking (`sec session recover --profile <name>`)**: When biometric sets change, use `sec session recover` to un-brick vault envelopes using the single 24-word seed.
 
-### 5.28. Workspace `.secrc` Auto-Open & Native Cross-Profile Copy (`sec copy`)
+### 5.31. Workspace `.secrc` Auto-Open & Native Cross-Profile Copy (`sec copy`)
 1. **Workspace `.secrc` Auto-Open**: Place a `.secrc` (or `.secenv` / `.sec.json`) file in your repository root to configure workspace profile binding:
    ```json
    {
-     "profile": "router-ax3600-prod"
+     "profile": "edge-router-prod"
    }
    ```
-   Running `eval $(sec open)` inside the repository auto-detects `.secrc` and unlocks both `default` and `router-ax3600-prod` profile daemons concurrently in a single Touch ID prompt.
+   Running `eval $(sec open)` inside the repository auto-detects `.secrc` and unlocks both `default` and `edge-router-prod` profile daemons concurrently in a single Touch ID prompt.
 2. **Native Cross-Profile Copy (`sec copy` / `sec cp`)**: Copy credentials between different profile vaults in memory without shell process leaks:
    ```bash
-   sec copy wifi/passphrase router/wifi_passphrase --from-profile default --to-profile router-ax3600-prod
+   sec copy wifi/passphrase router/wifi_passphrase --from-profile default --to-profile edge-router-prod
    ```
 
-### 5.29. One-Click Shell Integration & Workspace Binding Indicators (v2.4.0)
+### 5.32. One-Click Shell Integration & Workspace Binding Indicators
 1. **One-Click Shell Installer (`sec init-shell`)**: Run `sec-agent init-shell [zsh|bash]` to idempotently add `alias sec=sec-agent` and Zsh/Bash autocompletions to `~/.zshrc` or `~/.bashrc`.
-2. **Workspace Profile Binding Indicator**: `sec status` and `sec status --all` display explicit active workspace `.secrc` bindings (e.g. `📌 Active Workspace Profile: router-ax3600-prod (bound via .secrc in /path/to/dir)`).
+2. **Workspace Profile Binding Indicator**: `sec status` and `sec status --all` display explicit active workspace `.secrc` bindings (e.g. `📌 Active Workspace Profile: edge-router-prod (bound via .secrc in /path/to/dir)`).
 3. **Auto-Target Workspace Profile in `sec copy`**: Omit `--to-profile` when passing `--from-profile` to automatically target the active workspace profile bound by `.secrc`.
 
-### 5.30. CLI Safety, Profile Ergonomics & AI Skill Drift Detection (v2.9.0)
+### 5.33. CLI Safety, Profile Ergonomics & AI Skill Drift Detection
 1. **Universal Subcommand `--help`**: Any subcommand executed with `--help`, `-h`, or `help` (e.g. `sec-agent migrate-v2 --help`, `sec-agent rm --help`) exits 0 and prints usage without side effects or mutations.
 2. **Dynamic Shell Profile Binding**: Unlocking a named profile via `sec-agent --profile <name> open` outputs `export SEC_PROFILE="<name>"` alongside `SEC_SESSION_TOKEN` so subshells bind to the target profile immediately. Tip advice dynamically reflects `eval $(sec --profile <name> open)`.
 3. **Unified Profile Discovery**: `sec-agent status --all` inspects all physical vault stores (`secrets_*.enc`) via `store.ListVaultFiles()` regardless of configuration subdirectories.
 4. **Transparent Multi-Profile Migration**: `sec-agent migrate-v2` supports `--profile <name>` and `--all-profiles`, logs individual vault progress, and displays actionable Keychain access warnings.
 5. **AI Skill Drift Diagnostics**: `sec-agent status` and `sec-agent version` automatically warn when an installed AI assistant skill document trails the CLI version and recommend running `sec-agent skill update`.
 
-### 5.31. Multi-Environment Workspace Contexts & Zero-Disk Switching (v2.14.0)
+### 5.34. Multi-Environment Workspace Contexts & Zero-Disk Switching
 1. **Schema v2 Multi-Environment Configuration (`.secrc`)**:
    Projects can declare multiple environment aliases and safety tiers in `.secrc` while preserving 100% backward compatibility for legacy v1 files (`{"profile": "<name>"}`):
    ```json
    {
      "environments": {
-       "sandbox": { "profile": "proj-sandbox", "tier": "dev" },
-       "staging": { "profile": "proj-staging", "tier": "staging" },
-       "prod": { "profile": "proj-prod", "tier": "prod" }
+       "sandbox": { "profile": "acme-dev", "tier": "dev" },
+       "staging": { "profile": "acme-staging", "tier": "staging" },
+       "prod": { "profile": "acme-prod", "tier": "prod" }
      },
      "default": "sandbox"
    }
@@ -651,7 +656,7 @@ When initializing secret management for a new workspace or migrating an existing
    ```bash
    # Switch active shell context to an environment alias
    eval $(sec use staging)
-   # Exports: SEC_ENV="staging" and SEC_PROFILE="proj-staging"
+   # Exports: SEC_ENV="staging" and SEC_PROFILE="acme-staging"
 
    # Clear environment context back to workspace default
    eval $(sec use --clear)
@@ -662,9 +667,9 @@ When initializing secret management for a new workspace or migrating an existing
    sec env ls
    # Output:
    #   ALIAS     PROFILE       TIER      STATUS
-   # * sandbox   proj-sandbox  dev       active
-   #   staging   proj-staging  staging
-   #   prod      proj-prod     prod 🔴
+   # * sandbox   acme-dev      dev       active
+   #   staging   acme-staging  staging
+   #   prod      acme-prod     prod 🔴
 
    # Machine-readable JSON output for scripts and AI tooling
    sec env ls --json
@@ -677,7 +682,7 @@ When initializing secret management for a new workspace or migrating an existing
    sec -E prod get db/password
    ```
 
-### 5.32. Production Blast-Radius Mutation Guardrails (v2.14.0)
+### 5.35. Production Blast-Radius Mutation Guardrails
 1. **Protected Mutating Commands**:
    Any operation that modifies or deletes vault state (`set`, `rm`, `mv`, `rollback`, `restore-deleted`, `rotate`) targeting an environment or profile with `tier: "prod"` is strictly intercepted.
 2. **Non-Interactive Abort Protocol**:
@@ -692,7 +697,7 @@ When initializing secret management for a new workspace or migrating an existing
 4. **Read Operations Pass Freely**:
    Read commands (`get`, `ls`, `history`, `export`, `run`, `stream`) never prompt or block, ensuring automation pipelines inspect safely without friction.
 
-### 5.33. Cross-Profile Template Interpolation in `sec stream` (v2.14.0)
+### 5.36. Cross-Profile Template Interpolation in `sec stream`
 `sec stream` supports cross-profile placeholder syntax using the `@<alias_or_profile>:` namespace prefix:
 ```bash
 # Stream template interpolating both local environment and cross-profile secrets
@@ -701,14 +706,17 @@ sec stream --template "export APP_KEY='{{db/password}}' GLOBAL_CA='{{@global-sha
 * If the target profile daemon is stopped or locked, `sec stream` halts execution before outputting partial templates and prints actionable diagnostic remediation directing the operator to run `sec -P <target> open`.
 * **Executable Command Disambiguation**: When an operator or agent mistakenly executes `sec stream <command>` (such as `sec stream python3 -m ...`), `sec-agent` inspects `$PATH` via `exec.LookPath`. If the argument matches an executable, it emits a tailored remediation hint: `"<cmd>" matches an executable on $PATH. Did you mean 'sec run -- <cmd>' or 'sec pipe <key>'?`.
 
-### 5.34. Standard Machine-Readable Exit Codes & Seed Diagnostics (v2.14.4)
-1. **Standard Machine-Readable Exit Status Codes**:
+### 5.37. Standard Machine-Readable Exit Codes & Seed Diagnostics
+1. **Authoritative Machine-Readable Exit Status Codes** (consistent with §1.1, `cmd/sec-agent/main.go`, and `internal/biometrics/biometrics.go`):
    Automated orchestrators and AI subagents can programmatically classify operational outcomes without string parsing:
-   * **`0`**: Success — Operation completed cleanly.
-   * **`1`**: General / Syntax Error — Invalid flags, syntax errors, or unhandled internal faults.
-   * **`2`**: Secret Not Found (`ErrSecretNotFound`) — Requested secret key does not exist in the active profile.
-   * **`3`**: Daemon Offline or Locked (`DAEMON_NOT_RUNNING`) — Daemon process is inactive or locked; run `sec open` to authorize.
-   * **`78`**: Interactive Terminal Barrier (`EX_CONFIG`) — TTY safety lock reached in non-interactive environment (requires physical terminal).
+   * **`0`**: Success — Operation completed cleanly (`AuthSuccess`).
+   * **`1`**: General / Runtime Error or User Canceled — Unhandled internal fault or Touch ID dialog dismissed (`ErrUserCanceled`).
+   * **`2`**: Not Found / Invalid Arguments / Biometrics Unavailable — Requested secret does not exist (`ErrSecretNotFound`), invalid CLI syntax/missing argument (`INVALID_ARGUMENTS` / `PROD_MUTATION_CONFIRMATION_REQUIRED`), or biometric hardware unavailable (`ErrUnavailable`).
+   * **`3`**: Daemon Offline or Session Locked (`DAEMON_NOT_RUNNING` / `SESSION_LOCKED`) — Run `sec open` to authorize.
+   * **`4`**: Biometric Timeout (`BIOMETRIC_TIMEOUT` / `ErrTimeout`) — 120s Touch ID prompt expired (operator AFK); execute offline work and defer vault-dependent steps.
+   * **`5`**: Biometric Lockout (`BIOMETRIC_LOCKOUT` / `ErrLockout`) — macOS requires password unlock before Touch ID re-arms.
+   * **`6`**: Biometric Verification Failed (`BIOMETRIC_FAILED` / `ErrAuthFailed`) — Sensor rejected presented fingerprint.
+   * **`78`**: Interactive Terminal Barrier (`INTERACTIVE_BLOCKER` / `EX_CONFIG`) — TTY safety lock reached in non-interactive environment (requires physical terminal).
 2. **Actionable Recovery Seed Diagnostics**:
    When entering recovery mnemonics in `sec profile new`, `sec migrate-v2`, or `sec backup`, validation errors detail the exact failure root cause:
    * Word count mismatch (e.g. `mnemonic must have 24 words, got 23`).
@@ -717,7 +725,7 @@ sec stream --template "export APP_KEY='{{db/password}}' GLOBAL_CA='{{@global-sha
 3. **Universal Community Feedback Pointers**:
    All root and subcommand `--help` pages, error remediation banners, and `--version` screens provide direct pointers to `sec feedback` and upstream issue trackers.
 
-### 5.37. Keychain Biometric Binding & Downgrade Attack Prevention (`sec-agent keychain`) (v2.15.0)
+### 5.38. Keychain Biometric Binding & Downgrade Attack Prevention (`sec-agent keychain`)
 1. **The Downgrade Attack Vector**:
    On macOS, ad-hoc signed binaries (`codesign -s -`) identify authorized applications in the Keychain item's Access Control List (ACL) via their individual `CDHash`. When an operator upgrades `sec-agent` and clicks "Always Allow", macOS adds the new binary's hash to the ACL, but **never purges older versions**. If an attacker replaces the binary with an older, vulnerable version, macOS prompts for Touch ID without requesting the macOS login password.
 2. **Automatic Re-Sealing & Daemon Restart on Version Upgrade**:
@@ -731,7 +739,7 @@ sec stream --template "export APP_KEY='{{db/password}}' GLOBAL_CA='{{@global-sha
    sec-agent keychain status [--profile <name>] [--json]
    ```
 
-### 5.38. Hybrid Workspace & Directory Security Scanner (`sec scan` & `sec check --scan`)
+### 5.39. Hybrid Workspace & Directory Security Scanner (`sec scan` & `sec check --scan`)
 1. **Multi-Engine Plaintext Credential Discovery**:
    `sec scan [path]` (or `sec check --scan [path]`) audits any project workspace, folder, git repository (`--git-history`), or `$HOME` directory (`~`, automatically skipping `~/Library`, `.Trash`, `node_modules`, and cache folders) using a 3-engine pipeline:
    * **`sec-native` (Built-In)**: Detects unmigrated `.env*` / `.npmrc` / `.netrc` / `.pgpass` files, insecure CLI password flags (`-p`, `--password`), static configuration secrets, and **exact matches against active unlocked `sec-agent` vault values** (with 100% `[REDACTED_BY_SEC]` masking).
@@ -757,7 +765,7 @@ sec stream --template "export APP_KEY='{{db/password}}' GLOBAL_CA='{{@global-sha
    * **`NEEDS_WORKSPACE_ADAPTATION` (Tier 2)**: Includes step-by-step `workspace_advice` to refactor hardcoded scripts, source literals, or static config files to consume `$ENV_VAR`, `--stdin-key`, `sec stream`, or `--temp-file`.
    * **`SEC_AGENT_EXTENSION_OPPORTUNITY` (Tier 3)**: Identifies rigid ecosystem files (e.g. `.netrc`, `.npmrc`, fixed-path configs) and emits `sec_agent_extension_idea` proposals for extending `sec-agent` itself.
 
-### 5.39. Zero-Trace Command Execution (`sec exec`) & Opaque CLI Invocation (`sec -` / `sec --cmd-fd`)
+### 5.40. Zero-Leak Command Execution (`sec exec`) & Opaque CLI Invocation (`sec -` / `sec --cmd-fd`)
 Store and execute shell commands or multi-line scripts directly from the encrypted vault without leaving traces on the local host:
 ```bash
 # Store a command or script in exec/<name> inside the encrypted vault via stdin
@@ -794,10 +802,10 @@ printf 'secret-payload' | sec --cmd-fd 3 3<<<'["--profile","prod","set","api/tok
 * **Hidden Background Daemon Identity**: Background daemons started by `sec open` and `--hot-reload` automatically launch via `--cmd-fd` without `SEC_PROFILE` in their environment, so `ps aux` / `ps eww` never expose which profile/session is unlocked.
 * **Unavoidable Residual-Trace Note**: Even with `exec sec - <<<'[...]'`, the brief shell invocation string still exists in the tool runner's own transcript/log before `execve` completes. Never place raw secret values inside that string—use `--cmd-fd 3` with piped secret stdin or vault references instead.
 
-### 5.40. Stealth Multi-Folder `rsync` Backups (`sec backup`)
-Configure and run encrypted, zero-trace multi-folder `rsync` backups over `sec-agent`'s native pure-Go SSH transport without exposing folder names, remote volume paths, usernames, IP addresses, or SSH keepalive options in shell history or the local process table:
+### 5.41. Zero-Leak Multi-Folder `rsync` Backups (`sec backup`)
+Configure and run zero-leak encrypted multi-folder `rsync` backups over `sec-agent`'s native pure-Go SSH transport without exposing folder names, remote volume paths, usernames, IP addresses, or SSH keepalive options in shell history or the local process table:
 ```bash
-# Initialize a stealth backup job stored in backup/<name> inside the vault
+# Initialize a zero-leak encrypted backup job stored in backup/<name> inside the vault
 # (optional --timeout, --server-alive-interval, and --server-alive-count-max are stored in the vault, never hardcoded in code)
 sec backup init home-nas \
   --target backup@10.0.0.50 \
@@ -856,7 +864,7 @@ exec sec - <<<'["backup","run","remote-box","--suggest-excludes"]'
   * **Automatic Network-Mount (`smbfs`/`nfs`) Hardening**: For network-mounted source folders (`smbfs`, `cifs`, `nfs`, `afpfs`, `webdav`), `sec-agent` runs a `5s` pre-flight read probe (fail-fast on frozen mounts), auto-excludes Windows SMB junk (`$RECYCLE.BIN`, `System Volume Information`, `Thumbs.db`), applies safe defaults (`--timeout=180` + `15m` watchdog on GNU `rsync`; override with `--no-progress-timeout 0`), and runs a `3s` post-stall mount diagnosis if the watchdog aborts.
   * **Destination Status & Reconstruction Files (`backup_status_<slug>.json` + `.md`)**: Enabled by default across `ssh` push, `local`, and `ssh-pull` transports (written atomically at `dest_base` alongside `rsync_<slug>_*.log` and `<Prefix>-History/` — over the existing in-memory Go SSH session for `ssh` push with zero local `ps aux` exposure). Records source/destination mapping, `last_run`, `last_success` (preserved across failures), a 5-run rolling `recent_runs` history, effective `rsync` flags/includes/merged excludes, explicit overwrite/deletion/timestamp policy, and a clean copy-pasteable `reconstruct_command` with zero credentials, vault paths, or profile names. Skipped on `--dry-run`, non-fatal on write errors, and opt-out via `--no-status-file` or `"disable_status_file": true`. *(Note: destination status files intentionally record source host, source path, and exclude patterns on the receiving backup disk; disable with `--no-status-file` if you prefer zero source topology metadata on the destination.)*
   * **Zero Volume/Folder/Log Leakage in `ps aux` (Ephemeral `0700` Stage Dir)**: Direct local `rsync` runs inside an ephemeral mode-`0700` staging directory (`/tmp/s<rand>/`, removed on exit) using opaque single-letter symlinks (`s/`, `d/`, `<stageDir>/h`, `l`) so zero volume names, folder names, history dates, or log filenames appear in `ps aux`/`pstree`. Always invoke via `exec sec - <<<'[...]'` so the outer shell wrapper disappears from `pstree` in `<1ms`.
-* **The 6 Zero-Trace Guarantees**:
+* **The 6 Zero-Leak Guarantees**:
   1. **Zero `.zsh_history` Command/Path Exposure**: The operator or agent only runs `sec backup run <name>`, keeping sensitive folder names, IP addresses, and remote volume paths completely out of shell history.
   2. **Zero Local `ps aux` Exposure**: Local `rsync` executes inside working directory `.` (`local_base/<folder>`) with compact flags (`-rt --partial --stats` in normal mode; `-rtvP` / `-rtvPS` only when `--verbose` is passed), `--exclude-from=/dev/fd/3` (fed via an anonymous pipe, including default `.DS_Store`, `.Trash*`, and macOS AppleDouble `._*` exclusions), opaque target `. s:t`, and transport/partial-dir passed privately via `RSYNC_RSH` and `RSYNC_PARTIAL_DIR` in `cmd.Env`. No folder names, volume paths, history paths, usernames, IP addresses, or `-e` transport flags appear in `ps aux`; `sec-agent` intercepts and rewrites the remote `rsync --server` command over the encrypted Go SSH channel. *(Note on unavoidable residual `ps` tokens: generic flags without `rsync` env-var equivalents — such as `--modify-window`, `--timeout`, `--partial`, `--stats`, `--exclude-from=/dev/fd/3` — and `rsync`'s own `rsync --server ... . t` invocation of `$RSYNC_RSH` remain visible in `ps aux`, containing zero sensitive paths, hosts, or credentials.)*
   3. **Zero Filename/Path Exposure in Default Output & Opt-In `--verbose` / `--log-file`**:
@@ -869,7 +877,7 @@ exec sec - <<<'["backup","run","remote-box","--suggest-excludes"]'
      * Incremental deleted/modified file history (`--backup --backup-dir`): `<remote_base>/<Prefix>-History/<YYYY-MM-DD>`
      * Remote transfer log (`--log-file`): `<remote_base>/rsync_<slug>_<YYYY-MM-DD_HHMM>.log`
   5. **Diskless SSH Authentication & Vault-Driven In-Memory SSH Keepalive**: Authenticates in Go memory via `golang.org/x/crypto/ssh` using either `ssh/<target>/password` or `ssh/<target>/private_key` from the vault—with zero private keys on the host filesystem, SSH host fingerprints pinned in the vault (`ssh/<target>/host_fingerprint`) instead of `~/.ssh/known_hosts`, and optional vault-stored `timeout`, `server_alive_interval`, and `server_alive_count_max` (at the folder, job, `ssh/<target>/server_alive_*` — supporting both named targets and `user@host` / `<host>` targets — or profile-wide `ssh/server_alive_*` vault level) sending encrypted `keepalive@openssh.com` probes in memory with zero `-o ServerAliveInterval` exposure in `ps aux`.
-  6. **Daemon `NoTrace` Audit Suppression**: All secret and job config lookups during `sec backup run` and `sec ssh-stdio` set `NoTrace: true`, leaving `~/.config/sec-agent/audit.log` and `secrets.enc` `mtime` completely untouched during execution.
+  6. **Daemon `NoTrace` Metadata-Leak Suppression**: All secret and job config lookups during `sec backup run` and `sec ssh-stdio` set `NoTrace: true`, preventing credential, path, and hostname metadata leakage into `~/.config/sec-agent/audit.log` while leaving `secrets.enc` `mtime` untouched during execution.
 * **Built-In Multi-Folder Resilience & Long-Run Keepalive**:
   * **Exit-Code-Aware Retry with Exponential Backoff (`max_attempts`)**: Each folder transfer retries transient network, SSH, and timeout failures up to `max_attempts` (default `5`), doubling backoff from `5s` up to a `30m` cap and re-establishing the in-memory SSH session on transient connection drops. Treats `rsync` exit code `24` (vanished source files) as non-fatal without retry, and stops retrying immediately on `rsync` exit code `23` (local permission/TCC error) or syntax/configuration errors so TCC-blocked folders do not waste multi-attempt tree re-walks before continuing to the remaining folders in the manifest.
   * **Automatic 10m Background Session Keepalive & TTL Extension (`NoTrace: true`)**: Verifies the target vault profile is unlocked before starting any transfer and runs a background ticker every `10m` (`NoTrace: true`) that automatically extends the active daemon session (`8h`) whenever remaining TTL drops below `30m`.

@@ -1,0 +1,229 @@
+/* Executive A4 Print Stylesheet for sec-agent Architecture Documentation
+ * Follows WeasyPrint CSS hygiene:
+ * - Minimal running footer: "Page X of Y" only (no repeated author name)
+ * - No overflow-x: hidden (uses white-space: pre-wrap + word-wrap)
+ * - Repeating table headers, clean page breaks, crisp pure-vector SVG scaling
+ * - Hides collapsible <details> ASCII fallbacks and raw Mermaid source in print
+ */
+
+@page {
+  size: A4 portrait;
+  margin: 18mm 16mm 18mm 16mm;
+  @bottom-right {
+    content: "Page " counter(page) " of " counter(pages);
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-size: 8.5pt;
+    color: #64748b;
+  }
+}
+
+@page :first {
+  @bottom-right {
+    content: none;
+  }
+}
+
+html, body {
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-size: 9.8pt;
+  line-height: 1.5;
+  color: #0f172a;
+  background: #ffffff;
+  margin: 0;
+  padding: 0;
+}
+
+/* Title & Headings */
+h1 {
+  font-size: 20pt;
+  font-weight: 700;
+  color: #0f172a;
+  border-bottom: 2.5px solid #0ea5e9;
+  padding-bottom: 6pt;
+  margin-top: 0;
+  margin-bottom: 12pt;
+  page-break-after: avoid;
+  break-after: avoid;
+}
+
+h2 {
+  font-size: 13.5pt;
+  font-weight: 700;
+  color: #0f172a;
+  border-bottom: 1px solid #cbd5e1;
+  padding-bottom: 3pt;
+  margin-top: 18pt;
+  margin-bottom: 8pt;
+  page-break-after: avoid;
+  break-after: avoid;
+}
+
+h3 {
+  font-size: 11pt;
+  font-weight: 600;
+  color: #1e293b;
+  margin-top: 12pt;
+  margin-bottom: 5pt;
+  page-break-after: avoid;
+  break-after: avoid;
+}
+
+h4 {
+  font-size: 10pt;
+  font-weight: 600;
+  color: #334155;
+  margin-top: 9pt;
+  margin-bottom: 4pt;
+  page-break-after: avoid;
+  break-after: avoid;
+}
+
+p {
+  margin-top: 0;
+  margin-bottom: 7pt;
+}
+
+ul, ol {
+  margin-top: 0;
+  margin-bottom: 8pt;
+  padding-left: 16pt;
+}
+
+li {
+  margin-bottom: 3pt;
+}
+
+a {
+  color: #0284c7;
+  text-decoration: none;
+}
+
+hr {
+  border: none;
+  border-top: 1px solid #e2e8f0;
+  margin: 14pt 0;
+}
+
+/* Blockquotes & Callouts */
+blockquote {
+  border-left: 3.5px solid #0ea5e9;
+  background: #f8fafc;
+  margin: 10pt 0;
+  padding: 7pt 11pt;
+  color: #1e293b;
+  border-radius: 0 4px 4px 0;
+  break-inside: avoid;
+}
+
+blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+/* Code & Preformatted Blocks */
+code {
+  font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
+  font-size: 8.4pt;
+  background: #f1f5f9;
+  color: #0f172a;
+  padding: 1pt 3.5pt;
+  border-radius: 3px;
+}
+
+pre {
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 8pt 10pt;
+  border-radius: 4px;
+  font-size: 8pt;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  break-inside: avoid;
+  margin: 8pt 0 10pt 0;
+}
+
+pre code {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  font-size: inherit;
+}
+
+/* Tables */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin: 9pt 0 12pt 0;
+  font-size: 8.4pt;
+}
+
+thead {
+  display: table-header-group;
+}
+
+tr {
+  break-inside: avoid;
+}
+
+th {
+  background: #0f172a;
+  color: #ffffff;
+  font-weight: 600;
+  text-align: left;
+  padding: 5.5pt 7pt;
+  border: 1px solid #1e293b;
+  overflow-wrap: break-word;
+}
+
+th code {
+  background: rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+}
+
+td {
+  padding: 5pt 7pt;
+  border: 1px solid #cbd5e1;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  word-wrap: break-word;
+}
+
+tbody tr:nth-child(even) {
+  background: #f8fafc;
+}
+
+/* Figures & Pure-Vector ArchiMate SVGs */
+figure {
+  margin: 10pt 0 14pt 0;
+  text-align: center;
+  break-inside: avoid;
+}
+
+img {
+  max-width: 100%;
+  max-height: 215mm;
+  height: auto;
+  display: block;
+  margin: 6pt auto;
+}
+
+figcaption {
+  font-size: 8.4pt;
+  color: #475569;
+  margin-top: 4pt;
+  font-style: italic;
+}
+
+/* Hide interactive GitHub fallback widgets & raw Mermaid blocks in Print/PDF */
+details,
+pre.mermaid,
+div.sourceCode.mermaid,
+details.mermaid-source {
+  display: none;
+}
+
+/* Header Banner metadata block */
+header#title-block-header {
+  display: none;
+}

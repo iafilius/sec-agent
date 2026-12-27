@@ -1,7 +1,10 @@
 {
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "sec-agent Operations Flight Log Entry",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/iafilius/sec-agent/docs/schemas/operations_log.schema.json",
+  "title": "sec-agent Operations Flight Log Entry Schema",
+  "description": "JSON Schema for NDJSON administrative and lifecycle records in ~/.config/sec-agent/operations.log (daemon.OperationLogEntry in internal/daemon/daemon.go).",
   "type": "object",
+  "additionalProperties": false,
   "required": [
     "timestamp",
     "actor",
@@ -15,35 +18,35 @@
     "timestamp": {
       "type": "string",
       "format": "date-time",
-      "description": "RFC3339 UTC timestamp when operation was logged"
+      "description": "RFC3339 timestamp when the administrative operation was logged."
     },
     "actor": {
       "type": "string",
-      "description": "Origin of the operation (e.g. terminal, ai-agent, web-ui)"
+      "description": "Origin of the operation (e.g. terminal, ai-agent, web-ui)."
     },
     "action": {
       "type": "string",
-      "description": "Operation action type (e.g. SNAPSHOT_CREATE, SNAPSHOT_RESTORE, MIGRATE_V2, SET_SECRET)"
+      "description": "Administrative operation action name (e.g. SNAPSHOT_CREATE, SNAPSHOT_RESTORE, MIGRATE_V2, SET_SECRET)."
     },
     "profile": {
       "type": "string",
-      "description": "Target profile vault name"
+      "description": "Target profile vault name (e.g. default, acme-dev, acme-prod)."
     },
     "master_key_sha256": {
       "type": "string",
-      "description": "Active master key SHA-256 fingerprint (sha256:16hex)"
+      "description": "Active master key SHA-256 fingerprint (first 16 hex characters or none)."
     },
     "details": {
       "type": "string",
-      "description": "Human-readable operation summary or parameters"
+      "description": "Human-readable operation summary or safe parameters."
     },
     "success": {
       "type": "boolean",
-      "description": "Result status of the operation"
+      "description": "Whether the operation completed successfully."
     },
     "error": {
       "type": "string",
-      "description": "Error description if operation failed"
+      "description": "Error description if the operation failed (omitted when empty)."
     }
   }
 }

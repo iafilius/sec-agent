@@ -1,0 +1,67 @@
+@startuml
+!include <archimate/Archimate>
+
+LAYOUT_TOP_DOWN()
+skinparam dpi 150
+skinparam shadowing false
+skinparam roundcorner 6
+skinparam nodesep 22
+skinparam ranksep 38
+skinparam defaultFontName Verdana
+skinparam defaultFontSize 11
+
+title sec-agent v2.24.0 — Information & Cryptographic Data Architecture
+
+Grouping(g_slots, "1. LUKS-Style Dual Key Slots (Unlocking 32-Byte Master Key)") {
+    Technology_Artifact(slot0_enclave, "Slot 0: Secure Enclave Keychain\nkSecAccessControlBiometryCurrentSet\n(32B Master Key — Never Written to Disk)")
+    Application_DataObject(slot1_bip39, "Slot 1: BIP39 / Argon2id Recovery\n24-Word Mnemonic + 16B argon2_salt\n-> AES-256-GCM wrapped_key")
+}
+
+Grouping(g_envelope, "2. On-Disk Vault Envelope v2.0 (~~/.config/sec-agent/secrets_<profile>.enc, 0600)") {
+    Application_DataObject(env_outer, "VaultEnvelope Unencrypted Outer Header\nschema_version: 2.0 | upgraded_at\nsummary | master_key_sha256 (16 hex) | slot1")
+    Application_DataObject(env_payload, "Encrypted Ciphertext Payload\n12-Byte Random Nonce ||\nAES-256-GCM(masterKey, JSON(EncryptedStore))")
+}
+
+Grouping(g_domain, "3. Decrypted In-Memory Domain Model (RAM Only)") {
+    Application_DataObject(dom_store, "EncryptedStore\nmap[SecretKey]SecretEntry")
+    Application_DataObject(dom_entry, "SecretEntry (Two-Tier)\nValue | Description | Notes\nMetadata{} | Timestamps\nExpires | Version | DeletedAt")
+    Application_DataObject(dom_hist, "SecretVersion History[]\nVersion | Value | Comment\nDescription | Notes | Metadata")
+    Application_DataObject(dom_bkm, "BackupManifest (backup/<job>)\nTransport | SSHTarget | LocalBase\nRemoteBase | Folders[] | Excludes[]")
+}
+
+Grouping(g_artifacts, "4. Companion Artifacts, Interchange & Operational Telemetry") {
+    Technology_Artifact(art_snap, "Point-in-Time Snapshots\nsnapshots/<profile>/snap-*.enc\n+ .meta.json (25-Retention)")
+    Technology_Artifact(art_kdbx, "KeePassXC Interchange\n.kdbx (Argon2id Encrypted\nExport / Import Roundtrip)")
+    Technology_Artifact(art_secrc, "Workspace Config (.secrc v1/v2)\nversion | default | environments{}\nprofile | tier | ttl | ssh_targets{}")
+    Technology_Artifact(art_logs, "Flight & Operations Logs\naudit.log (13 AuditEventActions)\noperations.log (Admin Lifecycle)")
+    Technology_Artifact(art_bstat, "Destination Backup Status\nbackup_status_<slug>.json + .md\n(Zero Credentials / Vault Paths)")
+}
+
+' 1 -> 2: Key slots -> Envelope
+Rel_Access_Down(slot0_enclave, env_payload, "primary decrypt\n(Touch ID)")
+Rel_Access_Down(slot1_bip39, env_payload, "recovery unwrap\n(Argon2id)")
+Rel_Composition_Up(env_outer, slot1_bip39, "embeds slot1")
+Rel_Composition_Right(env_outer, env_payload, "frames ciphertext")
+
+' 2 -> 3: Envelope -> In-Memory Domain Model
+Rel_Realization_Up(dom_store, env_payload, "encrypted into")
+Rel_Composition_Down(dom_store, dom_entry, "contains 0..*")
+Rel_Composition_Down(dom_entry, dom_hist, "version history 0..*")
+Rel_Specialization_Down(dom_bkm, dom_entry, "stored as JSON secret")
+
+' 2/3 -> 4: Companion Artifacts (2-row balanced layout)
+Rel_Association_Down(env_outer, art_snap, "atomic pre-save copy\n& key_match check")
+Rel_Association_Down(env_outer, art_secrc, "bound by profile\n& tier")
+Rel_Association_Down(env_outer, art_logs, "logs master_key_sha256")
+Rel_Flow_Down(dom_store, art_kdbx, "bidirectional\nexport / import")
+Rel_Flow_Down(dom_bkm, art_bstat, "emits sanitized\nrun status")
+art_snap -[hidden]down-> art_secrc
+art_kdbx -[hidden]down-> art_logs
+
+legend right
+  |= ArchiMate 3.2 Element |= Role |
+  | Application Data Object | <#C2F0FF> Logical Schema / In-Memory Structure |
+  | Technology Artifact | <#C9FFC9> Physical File / Hardware Keychain Object |
+endlegend
+
+@enduml

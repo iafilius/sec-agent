@@ -1,8 +1,10 @@
 {
-  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/iafilius/sec-agent/docs/schemas/audit_log.schema.json",
   "title": "sec-agent Audit Log Entry Schema",
-  "description": "JSON Schema for sec-agent security flight log audit records (audit.log)",
+  "description": "JSON Schema for NDJSON security flight log records in ~/.config/sec-agent/audit.log (daemon.AuditLogEntry in internal/daemon/daemon.go). Audit log entries emit the 13 strongly-typed daemon.AuditEventAction values (suppressed when IPCRequest.NoTrace is true). The complete 22-action Unix-socket IPC wire enum (daemon.IPCAction) is also captured under $defs.ipcAction for protocol traceability.",
   "type": "object",
+  "additionalProperties": false,
   "required": [
     "timestamp",
     "action",
@@ -12,65 +14,120 @@
     "timestamp": {
       "type": "string",
       "format": "date-time",
-      "description": "ISO-8601 UTC timestamp of audit event"
+      "description": "RFC3339 timestamp when the audit event was recorded."
     },
     "action": {
-      "type": "string",
-      "enum": ["OPEN", "GET", "SET", "DELETE", "CLEAR", "AUDIT", "REEXEC"],
-      "description": "Security action performed"
+      "$ref": "#/$defs/auditEventAction",
+      "description": "Strongly-typed security audit event action (daemon.AuditEventAction)."
     },
     "profile": {
       "type": "string",
-      "description": "Target secret profile (e.g. default, dev, prod)"
+      "description": "Target vault profile name (e.g. default, acme-dev, acme-prod)."
     },
     "store_file_path": {
       "type": "string",
-      "description": "Explicit physical database filename on disk (e.g. ~/.config/sec-agent/secrets.enc)"
+      "description": "Physical vault database path on disk (e.g. ~/.config/sec-agent/secrets.enc)."
     },
     "path": {
       "type": "string",
-      "description": "Target secret key path (e.g. db/prod/password)"
+      "description": "Target secret key path, prefix, or profile identifier depending on event type (e.g. db/prod/password)."
     },
     "master_key_sha256": {
       "type": "string",
-      "description": "First 16 hex characters of SHA-256(masterKey) fingerprint"
+      "description": "First 16 hexadecimal characters of SHA-256(masterKey) fingerprint."
     },
     "peer_pid": {
       "type": "integer",
-      "description": "Process ID of calling process"
+      "minimum": 0,
+      "description": "Kernel-verified client process ID obtained via LOCAL_PEERPID on the Unix domain socket."
     },
     "process_name": {
       "type": "string",
-      "description": "Executable process binary name of calling process (e.g. sec-agent, zsh)"
+      "description": "Executable basename of the calling process (e.g. sec-agent, zsh)."
     },
     "actor": {
       "type": "string",
-      "description": "OS user or process actor string"
+      "description": "Optional OS user or process actor label."
     },
     "client_mode": {
       "type": "string",
-      "enum": ["daemon", "cli", "gui"],
-      "description": "Access channel"
+      "enum": [
+        "daemon",
+        "cli",
+        "gui"
+      ],
+      "description": "Access channel that emitted the audit record."
     },
     "value_length": {
       "type": "integer",
-      "description": "Secret value length in bytes (NEVER plaintext value)"
+      "minimum": 0,
+      "description": "Byte length of the secret value (plaintext secret values are NEVER logged)."
     },
     "secret_version": {
       "type": "integer",
-      "description": "Secret version integer"
+      "minimum": 0,
+      "description": "Monotonic version number of the accessed or mutated secret."
     },
     "success": {
       "type": "boolean",
-      "description": "Operation success boolean"
+      "description": "Whether the audited security action succeeded."
     },
     "error": {
       "type": "string",
-      "description": "Error message string if operation failed"
+      "description": "Error reason, denial signal (e.g. session_locked, invalid_token, process_match:screensharingd), or informational status message."
     },
     "details": {
       "type": "string",
-      "description": "Safe metadata summary note"
+      "description": "Optional safe metadata summary note."
+    }
+  },
+  "$defs": {
+    "auditEventAction": {
+      "type": "string",
+      "enum": [
+        "OPEN",
+        "GET",
+        "GET_GROUP",
+        "SET",
+        "DELETE",
+        "CLEAR",
+        "AUDIT",
+        "REEXEC",
+        "RELABEL",
+        "HIJACK_DENIED",
+        "CONFIRM_PROD",
+        "EXTEND",
+        "RECOVER"
+      ],
+      "description": "All 13 strongly-typed daemon.AuditEventAction constants written to audit.log."
+    },
+    "ipcAction": {
+      "type": "string",
+      "enum": [
+        "open",
+        "ping",
+        "get",
+        "set",
+        "delete",
+        "restore",
+        "backup",
+        "restore_deleted",
+        "audit",
+        "list",
+        "get_group",
+        "rename",
+        "copy",
+        "clear",
+        "status",
+        "history",
+        "rollback",
+        "reexec",
+        "lease",
+        "relabel",
+        "confirm_prod",
+        "extend"
+      ],
+      "description": "All 22 strongly-typed daemon.IPCAction wire commands accepted over the per-profile Unix domain socket (internal/daemon/daemon.go)."
     }
   }
 }

@@ -1,0 +1,72 @@
+@startuml
+!include <archimate/Archimate>
+
+LAYOUT_LEFT_RIGHT()
+skinparam dpi 150
+skinparam shadowing false
+skinparam roundcorner 6
+skinparam nodesep 22
+skinparam ranksep 38
+skinparam defaultFontName Verdana
+skinparam defaultFontSize 11
+
+title sec-agent v2.24.0 — Technology & Deployment: Zero-Leak Encrypted Backup Topology (3 Transports)
+
+Technology_Node(host_mac, "macOS Workstation (Apple Silicon)") {
+    Application_Component(bk_runner, "Zero-Leak Backup Runner\n(sec backup run)\nNoTrace Vault Fetch")
+    Application_Component(bk_guard, "Atomic Overlap Guard\nunix.Flock + kern.boottime\n+ kern.proc.pid")
+    Application_Component(bk_mount, "Mount & Network FS Guard\nstatfs Fsid Check +\nSMB/NFS 5s Read Probe")
+    Application_Component(bk_watch, "No-Progress Watchdog &\nRetry Controller\n(Default 15m on SMB/NFS)")
+    Application_Component(bk_bridge, "Pure-Go SSH Client &\nsec ssh-stdio Socket Bridge\n(In-Memory Key/Pass Auth)")
+    Technology_SystemSoftware(bk_rsync, "Local rsync Subprocess\ncmd.Dir=src | RSYNC_RSH\n--exclude-from=/dev/fd/3\nOpaque Args: -rtvP . s:t")
+    Technology_Artifact(bk_stage, "0700 Symlink Staging\n/tmp/s<rand>/\n(Local Transport Only)")
+}
+
+Grouping(g_transports, "Zero-Leak Transfer Topologies (Zero Plaintext Credentials on argv or Disk)") {
+    Technology_Node(dst_ssh, "Transport 1: ssh (Push)\nRemote SSH / NAS Host") {
+        Technology_SystemSoftware(rem_rsync_push, "Remote rsync --server\n(Over Go SSH Channel)")
+        Technology_Artifact(rem_hist_push, "Versioned History & Mirror\n<Folder>-History/<YYYY-MM-DD>\n(No --delete)")
+        Technology_Artifact(rem_stat_push, "Zero-Secret Status Pair\nbackup_status_<slug>.json\nbackup_status_<slug>.md")
+    }
+
+    Technology_Node(dst_local, "Transport 2: local (Direct)\nExternal / Network /Volumes") {
+        Technology_Artifact(loc_vol, "Mounted Volume Target\n/Volumes/<Mount>/<Dest>\n(APFS / ExFAT / SMBFS)")
+        Technology_Artifact(loc_stat, "Zero-Secret Status Pair\nbackup_status_<slug>.json\nbackup_status_<slug>.md")
+    }
+
+    Technology_Node(src_pull, "Transport 3: ssh-pull\nRemote SSH Source Host") {
+        Technology_SystemSoftware(rem_rsync_pull, "Remote rsync --sender\n(Over Go SSH Channel)")
+        Technology_Artifact(pull_local_dst, "Local Pull Destination\n/Volumes/<Dest> +\nbackup_status_<slug>.{json,md}")
+    }
+}
+
+' Pre-flight guards inside workstation
+Rel_Triggering(bk_runner, bk_guard, "1. acquire flock\n(backup-guards/<hash>)")
+Rel_Triggering(bk_runner, bk_mount, "2. verify /Volumes Fsid\n& SMB responsiveness")
+Rel_Triggering(bk_runner, bk_watch, "3. monitor progress")
+Rel_Triggering(bk_runner, bk_rsync, "4. spawn minimal argv")
+
+' Bridge & staging
+Rel_Flow(bk_rsync, bk_bridge, "RSYNC_RSH=\nsec ssh-stdio")
+Rel_Access(bk_rsync, bk_stage, "local symlink\naliases")
+
+' 3 Transports
+Rel_Flow(bk_bridge, rem_rsync_push, "SSH Push\n(golang.org/x/crypto/ssh)")
+Rel_Access(rem_rsync_push, rem_hist_push, "archive & sync")
+Rel_Access(bk_bridge, rem_stat_push, "atomic remote write")
+
+Rel_Flow(bk_stage, loc_vol, "local rsync\n(--modify-window=2)")
+Rel_Access(bk_runner, loc_stat, "atomic local write")
+
+Rel_Flow(bk_bridge, rem_rsync_pull, "SSH Pull\n(remote source -> local)")
+Rel_Flow(rem_rsync_pull, pull_local_dst, "sync & status write")
+
+legend bottom
+  |= Residual Unavoidable Trace Note |
+  | Local rsync argv includes --modify-window=N |
+  | Local rsync argv includes --exclude-from=/dev/fd/3 |
+  | rsync invokes $RSYNC_RSH with "rsync --server ..." flags |
+  | Real source/dest paths, usernames, hostnames, SSH keys, passwords, and excludes NEVER appear in ps aux or audit.log. |
+endlegend
+
+@enduml

@@ -1,0 +1,93 @@
+@startuml
+!include <archimate/Archimate>
+
+LAYOUT_TOP_DOWN()
+skinparam dpi 150
+skinparam shadowing false
+skinparam roundcorner 6
+skinparam nodesep 22
+skinparam ranksep 38
+skinparam defaultFontName Verdana
+skinparam defaultFontSize 11
+
+title sec-agent v2.24.0 — ArchiMate 3.2 Motivation & Security Threat Model
+
+Grouping(g_drivers, "1. Strategic Security Drivers") {
+    Motivation_Driver(drv_zero_exp, "Zero-Exposure\nSecret Management")
+    Motivation_Driver(drv_hw_trust, "Hardware-Bound\nCryptographic Trust")
+    Motivation_Driver(drv_ai_cont, "Unattended AI Agent\nSession Continuity")
+    Motivation_Driver(drv_zeroleak, "Zero-Leak Execution &\nCredential Hygiene")
+}
+
+Grouping(g_threats, "2. Threat Assessments (Attack Surface)") {
+    Motivation_Assessment(t1_rce, "T1: Workstation RCE &\nProcess Memory Scraping")
+    Motivation_Assessment(t2_bio, "T2: Rogue Admin\nBiometric Tampering")
+    Motivation_Assessment(t3_hijack, "T3: Remote SSH / VNC\nSession Hijacking")
+    Motivation_Assessment(t4_argv, "T4: Process Table (ps) &\nShell History Leakage")
+    Motivation_Assessment(t5_stub, "T5: Unmounted /Volumes\nStub Directory Write")
+    Motivation_Assessment(t6_disk, "T6: Stolen Laptop /\nOffline Disk Theft")
+}
+
+Grouping(g_principles, "3. Architecture Security Principles") {
+    Motivation_Principle(p1_bio, "P1: Biometry-Current-Set\nHardware Seal")
+    Motivation_Principle(p2_mem, "P2: Zero-Plaintext-on-Disk\n& RAM-Only Sessions")
+    Motivation_Principle(p3_fail, "P3: Fail-Closed Peer,\nHijack & Mount Guards")
+    Motivation_Principle(p4_min, "P4: Minimal Subprocess &\nNoTrace Audit Footprint")
+}
+
+Grouping(g_reqs, "4. Concrete Security Requirements") {
+    Motivation_Requirement(r3_dual, "R3: Dual-Slot AES-256-GCM\n+ BIP39/Argon2id Recovery")
+    Motivation_Requirement(r1_ram, "R1: RAM Vault Cache,\nZero-Disk Tokens & TTL")
+    Motivation_Requirement(r2_peer, "R2: LOCAL_PEERPID &\nAnti-Hijack Auto-Wipe")
+    Motivation_Requirement(r5_guard, "R5: statfs Fsid Mount &\nflock+boottime Guard")
+    Motivation_Requirement(r4_opaque, "R4: Opaque CLI Dispatch\n& NoTrace Suppression")
+}
+
+Grouping(g_controls, "5. Realizing Security Controls (Application & Technology)") {
+    Technology_Device(ctrl_enclave, "Apple Silicon\nSecure Enclave (Slot 0)")
+    Application_Component(ctrl_crypto, "Vault Envelope v2.0\nCrypto Engine")
+    Application_Component(ctrl_daemon, "Enclave Session Daemon\n(RAM Cache + Wipe)")
+    Application_Component(ctrl_backup, "Zero-Leak Backup Guards\n(statfs + flock + Watchdog)")
+    Application_Component(ctrl_opaque, "Opaque CLI Dispatcher\n(sec - / ~--cmd-fd)")
+}
+
+' 1 -> 2: Drivers threatened by Assessments
+Rel_Association_Down(drv_zero_exp, t1_rce, "threatened by")
+Rel_Association_Down(drv_hw_trust, t2_bio, "threatened by")
+Rel_Association_Down(drv_hw_trust, t6_disk, "threatened by")
+Rel_Association_Down(drv_ai_cont, t3_hijack, "threatened by")
+Rel_Association_Down(drv_zeroleak, t4_argv, "threatened by")
+Rel_Association_Down(drv_zeroleak, t5_stub, "threatened by")
+
+' 2 -> 3: Assessments mitigated by Principles
+Rel_Influence_Down(t2_bio, p1_bio, "mitigated by")
+Rel_Influence_Down(t6_disk, p1_bio, "mitigated by")
+Rel_Influence_Down(t1_rce, p2_mem, "mitigated by")
+Rel_Influence_Down(t3_hijack, p3_fail, "mitigated by")
+Rel_Influence_Down(t5_stub, p3_fail, "mitigated by")
+Rel_Influence_Down(t4_argv, p4_min, "mitigated by")
+
+' 4 -> 3: Requirements realize Principles (pointing UP)
+Rel_Realization_Up(r3_dual, p1_bio, "realizes")
+Rel_Realization_Up(r1_ram, p2_mem, "realizes")
+Rel_Realization_Up(r2_peer, p3_fail, "realizes")
+Rel_Realization_Up(r5_guard, p3_fail, "realizes")
+Rel_Realization_Up(r4_opaque, p4_min, "realizes")
+
+' 5 -> 4: Controls realize Requirements (pointing UP)
+Rel_Realization_Up(ctrl_enclave, r3_dual, "enforces")
+Rel_Realization_Up(ctrl_crypto, r3_dual, "implements")
+Rel_Realization_Up(ctrl_daemon, r1_ram, "enforces")
+Rel_Realization_Up(ctrl_daemon, r2_peer, "enforces")
+Rel_Realization_Up(ctrl_backup, r5_guard, "enforces")
+Rel_Realization_Up(ctrl_backup, r4_opaque, "NoTrace")
+Rel_Realization_Up(ctrl_opaque, r4_opaque, "enforces")
+
+legend right
+  |= ArchiMate 3.2 Layer |= Color |
+  | Motivation (Driver / Assessment / Principle / Req) | <#CCCCFF> Lavender |
+  | Application Component | <#C2F0FF> Cyan |
+  | Technology Device | <#C9FFC9> Green |
+endlegend
+
+@enduml

@@ -1,0 +1,242 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/iafilius/sec-agent/docs/schemas/secrc.schema.json",
+  "title": "sec-agent Workspace Configuration (.secrc) Schema",
+  "description": "JSON Schema for workspace configuration files (.secrc, .secenv, .sec.json) supporting both Schema v1 (flat single-profile configuration) and Schema v2 (multi-environment tier configuration with environment switching and production safety rails). Mirrors WorkspaceConfig, WorkspaceEnvironment, and SSHTarget in cmd/sec-agent/main.go.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "enum": [
+        1,
+        2
+      ],
+      "description": "Workspace configuration schema version. Omit or set to 1 for flat v1 configs; set to 2 for multi-environment configs."
+    },
+    "default": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Schema v2 default environment alias key inside 'environments' (e.g. \"dev\"). Used when neither CLI flags (-P/-E) nor shell environment variables (SEC_ENV/SEC_PROFILE) override context."
+    },
+    "environments": {
+      "type": "object",
+      "description": "Schema v2 map of workspace environment aliases (e.g. \"dev\", \"staging\", \"prod\") to vault profile bindings and tier policies.",
+      "minProperties": 1,
+      "additionalProperties": {
+        "$ref": "#/$defs/workspaceEnvironment"
+      }
+    },
+    "profile": {
+      "type": "string",
+      "pattern": "^[^/\\\\\\s]+$",
+      "description": "Schema v1 target vault profile name (e.g. \"acme-dev\"). In v2 configs this is synthesized automatically from environments[default].profile when omitted."
+    },
+    "prefix": {
+      "type": "string",
+      "description": "Default secret key path prefix scoped to this workspace (e.g. \"acme/app/\")."
+    },
+    "auto_open": {
+      "type": "boolean",
+      "description": "When true, automatically trigger Touch ID unlock if the daemon session is locked."
+    },
+    "extends": {
+      "type": "string",
+      "pattern": "^[^/\\\\\\s]+$",
+      "description": "Optional parent profile name for read-only secret inheritance when a key is not present in the active profile."
+    },
+    "flag_aliases": {
+      "type": "object",
+      "description": "Map of custom CLI flag aliases to secret path templates for workspace ergonomics.",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "ssh_targets": {
+      "type": "object",
+      "description": "Named SSH targets usable with 'sec ssh <target>' and zero-leak encrypted backup manifests without storing plaintext credentials in the repository.",
+      "additionalProperties": {
+        "$ref": "#/$defs/sshTarget"
+      }
+    },
+    "ttl": {
+      "type": "string",
+      "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+      "description": "Default unlocked daemon session lifetime as a Go duration string (e.g. \"8h\", \"24h\")."
+    },
+    "grace": {
+      "type": "string",
+      "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+      "description": "Inactivity sliding-window grace period after hard TTL as a Go duration string (e.g. \"30m\")."
+    },
+    "auto_extend": {
+      "type": "boolean",
+      "description": "When true, automatically extend an active unlocked daemon session when remaining TTL drops below 15 minutes."
+    },
+    "prompt_timeout": {
+      "type": "string",
+      "pattern": "^([0-9]+|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+      "description": "Timeout for macOS Touch ID biometric prompts as seconds (e.g. \"120\") or a Go duration string (e.g. \"2m\", \"90s\")."
+    }
+  },
+  "anyOf": [
+    {
+      "title": "Schema v2 (Multi-Environment)",
+      "required": [
+        "environments"
+      ],
+      "properties": {
+        "version": {
+          "const": 2
+        }
+      }
+    },
+    {
+      "title": "Schema v1 (Single-Profile Flat Config)",
+      "required": [
+        "profile"
+      ]
+    },
+    {
+      "title": "SSH-Only Workspace Config",
+      "required": [
+        "ssh_targets"
+      ]
+    }
+  ],
+  "$defs": {
+    "workspaceEnvironment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profile"
+      ],
+      "properties": {
+        "profile": {
+          "type": "string",
+          "pattern": "^[^/\\\\\\s]+$",
+          "description": "Vault profile name bound to this environment alias (e.g. \"acme-dev\", \"acme-prod\")."
+        },
+        "tier": {
+          "type": "string",
+          "enum": [
+            "dev",
+            "development",
+            "dta",
+            "test",
+            "testing",
+            "staging",
+            "prod",
+            "production"
+          ],
+          "description": "Environment risk tier. Values 'prod' and 'production' activate production mutation confirmation rails."
+        },
+        "description": {
+          "type": "string",
+          "description": "Human-readable description displayed by 'sec env ls' and 'sec use'."
+        },
+        "ttl": {
+          "type": "string",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+          "description": "Environment-specific session TTL override as a Go duration string (e.g. \"4h\")."
+        },
+        "grace": {
+          "type": "string",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+          "description": "Environment-specific inactivity grace period override as a Go duration string (e.g. \"15m\")."
+        },
+        "auto_extend": {
+          "type": "boolean",
+          "description": "Enable automatic session extension for this environment when remaining TTL is under 15 minutes."
+        },
+        "prompt_timeout": {
+          "type": "string",
+          "pattern": "^([0-9]+|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+          "description": "Environment-specific biometric prompt timeout override."
+        },
+        "auto_open": {
+          "type": "boolean",
+          "description": "Automatically prompt Touch ID unlock when accessing this environment while locked."
+        }
+      }
+    },
+    "sshTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "host"
+      ],
+      "properties": {
+        "host": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Remote SSH hostname or IP address (e.g. \"bastion.acme.internal\")."
+        },
+        "user": {
+          "type": "string",
+          "description": "SSH login username."
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "SSH TCP port (defaults to 22 when omitted)."
+        },
+        "identity_file": {
+          "type": "string",
+          "description": "Optional path to a local SSH private key file (e.g. \"~/.ssh/id_ed25519\")."
+        },
+        "key_secret": {
+          "type": "string",
+          "description": "Vault secret key path holding an in-memory PEM/OpenSSH private key (e.g. \"ssh/bastion/private_key\")."
+        },
+        "passphrase_key": {
+          "type": "string",
+          "description": "Vault secret key path holding the private key passphrase."
+        },
+        "password_key": {
+          "type": "string",
+          "description": "Vault secret key path holding the SSH password for keyboard-interactive/password authentication."
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "profile": "acme-dev",
+      "prefix": "acme/app/",
+      "ttl": "8h",
+      "grace": "30m",
+      "auto_extend": true,
+      "prompt_timeout": "2m",
+      "ssh_targets": {
+        "bastion": {
+          "host": "bastion.acme.internal",
+          "user": "deploy",
+          "port": 22,
+          "key_secret": "ssh/bastion/private_key"
+        }
+      }
+    },
+    {
+      "version": 2,
+      "default": "dev",
+      "environments": {
+        "dev": {
+          "profile": "acme-dev",
+          "tier": "dev",
+          "description": "Local development vault",
+          "ttl": "8h",
+          "auto_extend": true
+        },
+        "prod": {
+          "profile": "acme-prod",
+          "tier": "prod",
+          "description": "Production deployment vault",
+          "ttl": "2h",
+          "grace": "15m"
+        }
+      }
+    }
+  ]
+}

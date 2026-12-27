@@ -1,7 +1,10 @@
 {
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "sec-agent Snapshot Metadata",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/iafilius/sec-agent/docs/schemas/snapshot_meta.schema.json",
+  "title": "sec-agent Snapshot Metadata Schema",
+  "description": "JSON Schema for sidecar metadata files (~/.config/sec-agent/snapshots/<profile>/snap-<timestamp>.meta.json) paired with encrypted point-in-time vault snapshots. Mirrors store.SnapshotMeta in internal/store/snapshot.go.",
   "type": "object",
+  "additionalProperties": false,
   "required": [
     "id",
     "profile",
@@ -17,49 +20,56 @@
   "properties": {
     "id": {
       "type": "string",
-      "description": "Unique snapshot identifier (e.g. snap-20260810-180656-11)"
+      "minLength": 1,
+      "description": "Unique snapshot identifier (e.g. snap-20261125-180656-11)."
     },
     "profile": {
       "type": "string",
-      "description": "Profile vault name (e.g. default, dev, prod)"
+      "minLength": 1,
+      "description": "Profile vault name (e.g. default, acme-dev, acme-prod)."
     },
     "created_at": {
       "type": "string",
       "format": "date-time",
-      "description": "UTC timestamp when the snapshot was created"
+      "description": "RFC3339 timestamp when the snapshot was created."
     },
     "trigger_reason": {
       "type": "string",
-      "description": "Reason for creation (e.g. manual, auto-save, pre-migration, pre-restore-safety)"
+      "description": "Reason the snapshot was created (e.g. manual, auto-presave, pre-migration, pre-restore-safety, migrated-legacy-backup)."
     },
     "actor": {
       "type": "string",
-      "description": "Origin of the operation (e.g. terminal, ai-agent, web-ui, system)"
+      "description": "Origin of the snapshot operation (e.g. terminal, ai-agent, web-ui, system)."
     },
     "master_key_sha256": {
       "type": "string",
-      "description": "First 16 hex characters of SHA-256(masterKey)"
+      "description": "First 16 hexadecimal characters of SHA-256(masterKey), \"unknown\", or empty string before key-match repair."
     },
     "schema_version": {
       "type": "string",
-      "enum": ["1.0", "2.0"],
-      "description": "Vault envelope schema version"
+      "enum": [
+        "1.0",
+        "2.0"
+      ],
+      "description": "Vault envelope schema version of the companion .enc file."
     },
     "secret_count": {
       "type": "integer",
-      "description": "Total active secrets in snapshot (-1 if locked/key mismatch)"
+      "minimum": -1,
+      "description": "Total secrets stored in the snapshot (-1 when vault was locked, auto-presaved without decryption, or key mismatched)."
     },
     "file_path": {
       "type": "string",
-      "description": "Absolute filesystem path to the encrypted snapshot .enc file"
+      "minLength": 1,
+      "description": "Filesystem path to the companion encrypted snapshot .enc file."
     },
     "comment": {
       "type": "string",
-      "description": "User note or description"
+      "description": "Optional operator note or automatic snapshot description."
     },
     "key_match": {
       "type": "boolean",
-      "description": "True if snapshot masterKey SHA256 matches active Touch ID master key"
+      "description": "True if the snapshot decrypts with or matches the active Touch ID master key fingerprint."
     }
   }
 }

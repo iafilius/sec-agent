@@ -1,0 +1,72 @@
+@startuml
+!include <archimate/Archimate>
+
+LAYOUT_TOP_DOWN()
+skinparam dpi 150
+skinparam shadowing false
+skinparam roundcorner 6
+skinparam nodesep 20
+skinparam ranksep 32
+skinparam defaultFontName Verdana
+skinparam defaultFontSize 11
+
+title sec-agent v2.24.0 — Application Cooperation: IPC Daemon & Hardened Loopback Web GUI
+
+Grouping(g_clients, "Client Entrypoints") {
+    Application_Component(cli_opaque, "Opaque CLI Dispatcher\n(sec - / sec --cmd-fd N)\n64 KiB cap + buffer zeroize")
+    Application_Component(browser_tab, "Local Browser SPA\n(Single-Tab Vault Inspector)\nX-Tab-ID + 6s Heartbeat")
+}
+
+Grouping(g_gui, "Hardened Loopback Web GUI (127.0.0.1:9876 — HTTP/JSON REST, No WebSockets)") {
+    Application_Interface(gui_http, "Loopback HTTP/JSON API\n/api/status, /api/unlock,\n/api/secrets, /api/heartbeat")
+    Application_Component(gui_sec_mw, "Security Middleware\nHost + Origin + Sec-Fetch-Site\nAnti-DNS-Rebinding")
+    Application_Component(gui_auth, "Single-Use Launch Auth\n?gui_token= -> Cookie\n(sec_gui_auth HttpOnly;\nSameSite=Strict)")
+    Application_Component(gui_tab, "Single-Tab Lease Guard\nActive X-Tab-ID Lock\n6s Heartbeat TTL")
+}
+
+Grouping(g_daemon, "Per-Profile Enclave Session Daemon") {
+    Application_Interface(ipc_sock, "Unix Socket Interface\nsec-agent_<profile>.sock\n(chmod 0600, flock)")
+    Application_Component(d_hijack, "LOCAL_PEERPID &\nAnti-Hijack Guard\n(screensharingd, VNC,\nSSH_*, sshd ancestry)")
+    Application_Component(d_cache, "RAM Vault Cache &\nTTL / Sliding Grace Engine\n(Zero-Disk Session Token)")
+    Application_Component(d_reexec, "Zero-Downtime Hot-Reload\nSEC_REEXEC_FD + ACK_FD\n+ --cmd-fd Pipe Handoff")
+    Application_Component(d_policy, "Lease Issuer, Prod Confirm\n& Session Extend Engine\n(22 IPCAction Commands)")
+    Application_Component(d_audit, "Audit & NoTrace Controller\n(audit.log NDJSON;\nSuppressed on NoTrace=true)")
+}
+
+Grouping(g_bio, "Hardware Trust & Persistence") {
+    Application_Component(bio_bridge, "Biometrics & Keychain Bridge\n(Touch ID / Slot 0 ACL)")
+    Application_DataObject(do_vault, "Encrypted Vault Envelope\n(secrets_<profile>.enc)")
+    Application_DataObject(do_audit, "Security Flight Log\n(audit.log NDJSON)")
+}
+
+' Browser -> GUI
+Rel_Flow_Down(browser_tab, gui_http, "loopback HTTP/JSON\n+ Cookie")
+Rel_Composition_Right(gui_sec_mw, gui_http, "guards")
+Rel_Triggering_Down(gui_sec_mw, gui_auth, "1. verify token/cookie")
+Rel_Triggering_Right(gui_auth, gui_tab, "2. verify X-Tab-ID")
+Rel_Flow_Down(gui_tab, ipc_sock, "IPC status / unlock\n/ secrets")
+
+' CLI -> Daemon
+Rel_Flow_Down(cli_opaque, ipc_sock, "JSON IPCRequest\n(22 actions + NoTrace)")
+Rel_Triggering_Down(cli_opaque, bio_bridge, "Touch ID open\n(32B masterKey)")
+
+' Inside Daemon
+Rel_Triggering_Down(ipc_sock, d_hijack, "1. getsockopt\nLOCAL_PEERPID")
+Rel_Triggering_Right(d_hijack, d_cache, "2. authorized\n(or instant wipe)")
+Rel_Triggering_Down(d_cache, d_policy, "lease / confirm_prod /\nextend")
+Rel_Flow_Down(d_cache, d_reexec, "kernel pipe\nDaemonStatePayload")
+Rel_Triggering_Down(d_cache, d_audit, "emit AuditEventAction\n(unless NoTrace)")
+
+' Persistence
+Rel_Access_Down(d_cache, do_vault, "AES-256-GCM\nload / atomic save")
+Rel_Access_Down(d_audit, do_audit, "append 0600")
+Rel_Serving_Up(bio_bridge, d_cache, "provides masterKey")
+
+legend right
+  |= Notation |= Meaning |
+  | HTTP/JSON REST Only | No WebSockets; polling via /api/heartbeat (6s) |
+  | Anti-Hijack Action | Immediate RAM wipe + HIJACK_DENIED audit entry |
+  | NoTrace Flow | Minimal-footprint audit suppression for zero-leak exec/backup |
+endlegend
+
+@enduml

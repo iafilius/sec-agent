@@ -1,0 +1,85 @@
+@startuml
+!include <archimate/Archimate>
+
+LAYOUT_TOP_DOWN()
+skinparam dpi 150
+skinparam shadowing false
+skinparam roundcorner 6
+skinparam nodesep 22
+skinparam ranksep 38
+skinparam defaultFontName Verdana
+skinparam defaultFontSize 11
+
+title sec-agent v2.24.0 — ArchiMate 3.2 Layered System Architecture
+
+Grouping(g_business, "Business Layer — Operators, Agents & Security Services") {
+    Business_Actor(act_dev, "Developer /\nConsole Operator")
+    Business_Actor(act_ai, "Autonomous\nAI Agent / IDE")
+    Business_Actor(act_cron, "Scheduled Job\n(launchd / cron)")
+
+    Business_Service(bsvc_access, "Interactive Secret\nAccess & Vault Inspection")
+    Business_Service(bsvc_exec, "Zero-Leak Command\n& SSH Execution")
+    Business_Service(bsvc_backup, "Zero-Leak Encrypted\nBackup & Recovery")
+}
+
+Grouping(g_app, "Application Layer — sec-agent Core Components") {
+    Application_Component(app_gui, "Hardened Loopback GUI\n(127.0.0.1:9876 HTTP/JSON)")
+    Application_Component(app_cli, "CLI & Opaque Dispatcher\n(sec / sec-agent, -, ~--cmd-fd)")
+    Application_Component(app_ssh, "Native SSH & Memory-Piped Exec\n(golang.org/x/crypto/ssh)")
+    Application_Component(app_scan, "Workspace Scanner &\nGit Pre-Commit Hook")
+    Application_Component(app_backup, "Zero-Leak Backup Engine\n(ssh / local / ssh-pull + Watchdog)")
+
+    Application_Component(app_daemon, "Enclave Session Daemon\n(Per-Profile RAM Cache & IPC)")
+    Application_Component(app_bio, "Biometrics & Keychain Bridge\n(CGO LocalAuth / Security.framework)")
+    Application_Component(app_vault, "Vault & Crypto Engine\n(AES-256-GCM / BIP39 / Argon2id)")
+}
+
+Grouping(g_tech, "Technology & Physical Layer — macOS Hardware, OS & Storage") {
+    Technology_CommunicationNetwork(tech_sock, "Unix Domain Socket\n(0600 + LOCAL_PEERPID)")
+    Technology_SystemSoftware(tech_runtime, "macOS Hardened Runtime\n& SIP / madvise")
+    Technology_SystemSoftware(tech_keychain, "macOS Keychain &\nLocalAuthentication")
+    Technology_Device(tech_enclave, "Apple Silicon\nSecure Enclave")
+    Technology_Artifact(tech_cfg, "Local Vault Directory\n(~~/.config/sec-agent/)")
+    Technology_Node(tech_remote, "Remote SSH / NAS &\n/Volumes Storage")
+}
+
+' Business Services serving Actors (Actors on top, Services below)
+Rel_Serving_Up(bsvc_access, act_dev, "serves")
+Rel_Serving_Up(bsvc_exec, act_dev, "serves")
+Rel_Serving_Up(bsvc_exec, act_ai, "serves")
+Rel_Serving_Up(bsvc_backup, act_cron, "serves")
+Rel_Serving_Up(bsvc_backup, act_dev, "serves")
+
+' Application realizing Business Services (pointing UP)
+Rel_Realization_Up(app_gui, bsvc_access, "realizes")
+Rel_Realization_Up(app_cli, bsvc_access, "realizes")
+Rel_Realization_Up(app_ssh, bsvc_exec, "realizes")
+Rel_Realization_Up(app_scan, bsvc_exec, "protects")
+Rel_Realization_Up(app_backup, bsvc_backup, "realizes")
+
+' Internal Application Cooperation (upper app row -> lower core app row)
+Rel_Flow_Down(app_gui, app_daemon, "IPC JSON")
+Rel_Flow_Down(app_cli, app_daemon, "IPC JSON")
+Rel_Flow_Down(app_ssh, app_daemon, "NoTrace get")
+Rel_Flow_Down(app_backup, app_daemon, "NoTrace manifest")
+Rel_Triggering_Right(app_backup, app_ssh, "ssh-stdio")
+Rel_Triggering_Down(app_cli, app_bio, "Touch ID open")
+Rel_Triggering_Right(app_daemon, app_vault, "decrypt / save")
+
+' Technology serving Application (pointing UP from bottom layer)
+Rel_Serving_Up(tech_sock, app_daemon, "IPC transport")
+Rel_Serving_Up(tech_runtime, app_daemon, "anti-ptrace")
+Rel_Serving_Up(tech_keychain, app_bio, "Slot 0 ACL")
+Rel_Serving_Left(tech_enclave, tech_keychain, "hardware seal")
+Rel_Access_Down(app_vault, tech_cfg, "read/write 0600")
+Rel_Access_Down(app_backup, tech_remote, "rsync / status")
+Rel_Access_Down(app_ssh, tech_remote, "SSH channel")
+
+legend right
+  |= ArchiMate 3.2 Layer |= Color |
+  | Business (Actor / Service) | <#FFFFCC> Yellow |
+  | Application Component | <#C2F0FF> Cyan |
+  | Technology (Device / System / Network / Artifact) | <#C9FFC9> Green |
+endlegend
+
+@enduml

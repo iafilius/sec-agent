@@ -1,711 +1,566 @@
-# Enclave Session Agent (`sec`) - User Guide
+# Enclave Session Agent (`sec-agent`) — User Guide (v2.24.0)
 
-The `sec` CLI tool is a free, 100% offline, local secrets manager designed to protect developer credentials on corporate-managed macOS machines against session takeovers (e.g. hijacked terminal sessions, remote SSH access, or administrative screen monitoring).
+`sec-agent` (invoked via `sec-agent` or its short shell alias `sec`) is a 100% offline, local secrets manager for macOS developer workstations. It combines Apple Secure Enclave Touch ID enforcement, an encrypted AES-256-GCM Dual-Slot vault, a memory-isolated session daemon, a pure-Go SSH client, and a zero-leak encrypted backup and memory-piped execution engine—eliminating plaintext `.env` files and protecting credentials against supply-chain dependency RCE, terminal hijacking, and process-table leakage.
 
----
-
-## 1. Security Architecture
-
-Unlike standard tools, `sec` uses a **hybrid biometric and memory-isolated agent** design:
-
-*   **Touch ID Verification (`sec open`)**: Prompts the user once to authorize the session using native macOS `LocalAuthentication` APIs. This physical verification cannot be triggered or spoofed by a remote attacker.
-*   **Hardware-Secured Session Key**: Stores the master key in the macOS Keychain under strict hardware-enforced `SecAccessControl` (`kSecAccessControlBiometryAny | kSecAccessControlUserPresence`). The operating system intercepts any attempt to read this key and prompts for physical Touch ID verification, preventing other user-space scripts from silently extracting your master key.
-*   **Encrypted Local Store**: Secrets are saved on disk encrypted with AES-256 GCM in `~/.config/sec/secrets.enc` (restricted with `0600` permissions).
-*   **Hardened Session Daemon**: Spawns a background process that holds decrypted secrets in RAM for 8 hours (default TTL). The daemon is compiled under **macOS Hardened Runtime**, preventing root users from attaching debuggers to dump memory under SIP.
-*   **Anti-Hijacking Checks**: The daemon checks the caller's process tree for `sshd` and checks for active screen sharing (`screensharingd`) on every read. If detected, the memory cache is immediately wiped and locked.
+> **Related Documentation**: [Architecture Overview](architecture/ARCHITECTURE.md) · [Operations & Parameter Guide](operations_and_parameter_guide.md) · [Disaster Recovery & Backups](disaster_recovery_and_backups.md) · [Vault Transfer Guide](vault_transfer_guide.md) · [Workspace & Migration Guide](workspace_and_migration_guide.md) · [Security & Comparisons](security_and_comparisons.md) · [Roadmap](ROADMAP.md)
 
 ---
 
-## 2. Installation & Build
+## Table of Contents
 
-### 2.1. Installing via Homebrew (Recommended)
+1. [Security Architecture & Threat Model](#1-security-architecture--threat-model)
+2. [Installation & Initial Setup](#2-installation--initial-setup)
+3. [Sessions, Touch ID & Shell Integration](#3-sessions-touch-id--shell-integration)
+4. [Profiles & Multi-Environment `.secrc` Workspaces](#4-profiles--multi-environment-secrc-workspaces)
+5. [Core Secret CRUD, Two-Tier Metadata & Versioning](#5-core-secret-crud-two-tier-metadata--versioning)
+6. [Zero-Plaintext Execution & Stream Injection](#6-zero-plaintext-execution--stream-injection)
+7. [Opaque CLI Invocation (`sec -` / `--cmd-fd`)](#7-opaque-cli-invocation-sec----cmd-fd)
+8. [Native Pure-Go SSH Client & Key Lifecycle (`sec ssh`)](#8-native-pure-go-ssh-client--key-lifecycle-sec-ssh)
+9. [3-Mode Zero-Leak Encrypted Backups (`sec backup`)](#9-3-mode-zero-leak-encrypted-backups-sec-backup)
+10. [Security Scanning, Git Hooks & Drift Checks](#10-security-scanning-git-hooks--drift-checks)
+11. [Hardened Web GUI (`sec-agent gui` / `SecAgent.app`)](#11-hardened-web-gui-sec-agent-gui--secagentapp)
+12. [Subagent Leases, Snapshots & Keychain Governance](#12-subagent-leases-snapshots--keychain-governance)
+13. [Troubleshooting & Diagnostics](#13-troubleshooting--diagnostics)
+
+---
+
+## 1. Security Architecture & Threat Model
+
+`sec-agent` stores all configuration, encrypted vaults, snapshots, and audit logs under `~/.config/sec-agent/` (legacy `~/.config/sec/` directories are automatically detected and migrated on first run).
+
+* **Hardware-Bound Biometric Protection (Slot 0)**: Every v2.0+ vault seals its 32-byte AES-256-GCM master key in the macOS Keychain under `kSecAccessControlBiometryCurrentSet | kSecAccessControlUserPresence`. Adding or removing a fingerprint in macOS System Settings automatically invalidates Slot 0.
+* **Portable Offline Recovery (Slot 1)**: The same master key is wrapped with AES-256-GCM using an Argon2id key derived from an offline 24-word BIP39 recovery mnemonic, enabling hardware-independent recovery and laptop transfer.
+* **Hardened RAM Session Daemon**: `sec open` unlocks the vault into a Hardened Runtime background daemon (`0600` Unix domain socket, `LOCAL_PEERCRED` peer PID verification, 256 MB soft memory limit, explicit byte zeroing on lock/exit).
+* **Anti-Hijacking Guardrails**: Every secret query verifies the caller process tree and rejects active `sshd` or macOS Screen Sharing (`screensharingd`) sessions, wiping RAM state immediately if hijacking is detected.
+
+```mermaid
+flowchart LR
+  accTitle: sec-agent Workstation Security & Execution Flow
+  accDescr: Shows how a developer or script unlocks the Dual-Slot vault via Touch ID, loads decrypted secrets into the Hardened Runtime daemon RAM over a 0600 Unix socket, and injects them into child processes or SSH sessions without writing plaintext to disk.
+
+  User["Developer / Script"] -->|"1. sec open (Touch ID)"| Enclave["macOS Keychain Slot 0\n(BiometryCurrentSet)"]
+  Vault["~/.config/sec-agent/\nsecrets_<profile>.enc\n(AES-256-GCM Dual-Slot)"] -->|"2. Decrypt into RAM"| Daemon["sec-agent Daemon\n(Hardened Runtime,\n8h TTL, 0600 Socket)"]
+  Enclave -->|"Master Key"| Daemon
+  Recovery["Offline 24-Word BIP39\nSlot 1 (Argon2id)"] -.->|"Disaster Recovery /\nDevice Transfer"| Vault
+  Daemon -->|"3a. sec run --redact\n(In-Memory ENV / --temp-file)"| Child["Child Process\n(terraform, go test, npm)"]
+  Daemon -->|"3b. sec ssh / sec exec\n(Pure-Go RAM Transport)"| Remote["Remote Host / Shell\n(Zero Disk Keys)"]
+
+  classDef actor fill:#1e3a5f,stroke:#60a5fa,color:#f8fafc,stroke-width:2px
+  classDef hw fill:#4c1d95,stroke:#c084fc,color:#f8fafc,stroke-width:2px
+  classDef store fill:#1e293b,stroke:#94a3b8,color:#f8fafc,stroke-width:2px
+  classDef daemon fill:#065f46,stroke:#34d399,color:#f8fafc,stroke-width:2px
+  classDef target fill:#7c2d12,stroke:#fb923c,color:#f8fafc,stroke-width:2px
+
+  class User actor
+  class Enclave,Recovery hw
+  class Vault store
+  class Daemon daemon
+  class Child,Remote target
+```
+
+<details>
+<summary>Accessible Walkthrough & Plain-ASCII Architecture Diagram</summary>
+
+1. The operator unlocks a profile once via `sec open`, authenticating with Touch ID against macOS Keychain Slot 0 (`kSecAccessControlBiometryCurrentSet | kSecAccessControlUserPresence`).
+2. The Hardened Runtime `sec-agent` daemon decrypts `~/.config/sec-agent/secrets_<profile>.enc` (AES-256-GCM) into private RAM for the session TTL (default `8h`, sliding inactivity grace `30m`).
+3. Child processes (`sec run`), scripts (`sec exec`), pure-Go SSH connections (`sec ssh`), and zero-leak encrypted backups (`sec backup`) query the daemon over a `0600` Unix domain socket with `LOCAL_PEERCRED` peer verification—never writing plaintext secrets to `.env` files or `/tmp`.
+4. If Touch ID is invalidated or you move to a new Mac, Slot 1 (24-word BIP39 mnemonic + Argon2id) unwraps the master key offline.
+
+```text
++--------------------+     Touch ID (Slot 0)     +-----------------------------+
+| Developer / Script | ------------------------> | macOS Keychain              |
++--------------------+                           | (BiometryCurrentSet)        |
+                                                 +--------------+--------------+
+                                                                | Master Key
++-----------------------------------+                           v
+| ~/.config/sec-agent/              |   AES-256-GCM   +-------------------------+
+| secrets_<profile>.enc (Dual-Slot) | --------------> | sec-agent Daemon (RAM)  |
++-----------------+-----------------+                 | 0600 Socket + PEERCRED  |
+                  ^                                   +----+---------------+----+
+                  | Recovery / Transfer                    |               |
++-----------------+-----------------+                      v               v
+| Offline 24-Word BIP39 (Slot 1)    |             +-------------+   +--------------+
++-----------------------------------+             | sec run     |   | sec ssh /    |
+                                                  | (RAM ENV)   |   | sec exec     |
+                                                  +-------------+   +--------------+
+```
+
+</details>
+
+---
+
+## 2. Installation & Initial Setup
+
+### 2.1. Install via Homebrew (Recommended)
+
 ```bash
-# Add Homebrew tap and install sec-agent
 brew install iafilius/tap/sec-agent
 ```
 
-### 2.2. Pre-built Binary Tarball
-Download pre-compiled, macOS Hardened Runtime signed binary tarballs from [GitHub Releases](https://github.com/iafilius/sec-agent/releases/latest):
+To upgrade an existing Homebrew installation and refresh installed AI coding skills:
+
 ```bash
-tar -xzf sec-agent_v1.9.1_darwin_arm64.tar.gz
+brew update && brew upgrade sec-agent && sec-agent skill update
+```
+
+### 2.2. Pre-Built Release Archive
+
+Download the macOS Hardened Runtime signed archive for `v2.24.0` from [GitHub Releases](https://github.com/iafilius/sec-agent/releases/latest):
+
+```bash
+tar -xzf sec-agent_v2.24.0_darwin_arm64.tar.gz
 sudo mv sec-agent /usr/local/bin/
 ```
 
-### 2.3. Building from Source
-Compile and codesign the binary with Hardened Runtime using the provided Makefile:
+### 2.3. Build from Source
 
 ```bash
-# Clean, compile, and sign the binary
 make clean build codesign
 ```
 
-This compiles the `sec-agent` binary and signs it with macOS Hardened Runtime flags.
+### 2.4. First-Time Initialization & Shell Alias
+
+```bash
+# Initialize ~/.config/sec-agent/, optionally enroll Touch ID + 24-word BIP39 seed, and install AI skills
+sec-agent init --vault
+
+# Idempotently install `alias sec=sec-agent` and native tab completions (zsh or bash)
+sec-agent init-shell zsh
+
+# Or generate completion scripts manually for Zsh, Bash, or Fish
+sec-agent completion fish > ~/.config/fish/completions/sec-agent.fish
+```
+
+In headless CI/automation setup, pass `--non-interactive` to create `~/.config/sec-agent/` and `~/.config/sec-agent/snapshots/` without interactive menus.
 
 ---
 
-## 3. Command Usage
+## 3. Sessions, Touch ID & Shell Integration
 
-### 3.1. Open Session (`sec open`)
-Initializes the background daemon and triggers a Touch ID prompt on your physical screen to unlock the session key cache.
+### 3.1. Unlocking and Extending a Session
 
-You can configure a custom session duration (Hard TTL) and a sliding activity-based grace period. If you perform a query (such as reading a secret) near the end of the session, the grace period extends the session to ensure long-running scripts or active operations do not break.
-
-#### Shell Session Token Security
-To prevent other processes running under your local user account (such as a compromised web browser, malicious browser extensions, or remote terminal hijackers) from accessing the daemon socket, `sec` uses environment-isolated session tokens. When you unlock the daemon, it generates a cryptographically secure token.
-
-You must set this token in your shell environment (`SEC_SESSION_TOKEN`) to run queries. Because environment variables are strictly isolated to the terminal's process tree, background processes and web browsers are blind to this token.
-
-**Recommended usage (eval)**:
-Run the following to authorize your shell session in one step:
 ```bash
+# Unlock default profile (or workspace .secrc profile) for 8h with 30m sliding grace
 eval $(sec open)
-# Authorizing session via Touch ID...
-# Session unlocked successfully. Cache active. TTL: 8h. Inactivity Grace: 30m.
+
+# Unlock with custom hard TTL, inactivity grace, and biometric prompt timeout
+eval $(sec open --ttl 12h --grace 45m --timeout 120s)
+
+# Extend an active session in RAM without prompting for Touch ID
+sec extend --ttl 24h
+
+# Lock immediately and zero-fill daemon RAM
+sec clear    # aliases: sec close, sec lock
+
+# Hot-reload the daemon binary in memory after upgrades without Touch ID
+sec restart --hot-reload
 ```
 
-**Alternative manual copy-paste**:
-```bash
-sec open
-# Authorizing session via Touch ID...
-# Session unlocked successfully. Cache active. TTL: 8h. Inactivity Grace: 30m.
-export SEC_SESSION_TOKEN="3a9f07a7e80d94b..."
-# Tip: Run 'eval $(sec open)' to automatically authorize this shell session.
-```
+* **Single-Tap Multi-Profile Unlock**: Running `eval $(sec open)` inside a repository with `.secrc` unlocks both `default` and the workspace profile concurrently in one Touch ID tap.
+* **AFK Biometric Timeout**: Touch ID prompts time out cleanly after `120s` (configurable via `--timeout`, `.secrc` `"prompt_timeout"`, or `SEC_PROMPT_TIMEOUT`), alerting you via macOS notification and exiting with code `4`.
+* **Automatic Low-TTL Extension**: Pass `--auto-extend` to `sec run` or `sec get` (or set `"auto_extend": true` in `.secrc`) to extend remaining TTL automatically whenever it drops below 15 minutes.
 
-#### Options:
-*   `--ttl <duration>` / `-t <duration>`: Hard session duration limit. Expiry forces full lock. Defaults to `8h`.
-*   `--grace <duration>` / `-g <duration>`: Inactivity grace window. If the hard TTL expires but a query was performed within this sliding grace window, the session remains active. Defaults to `30m`.
-
-#### Custom Durations:
-```bash
-eval $(sec open --ttl 12h --grace 45m)
-# or
-eval $(sec open -t 12h -g 45m)
-```
-
-### 3.2. Write Secret (`sec set`)
-Stores a secret under a given path, with optional comments, metadata key-value pairs, and expiration limits. This automatically encrypts and saves it to the encrypted store on disk.
+### 3.2. Shell Prompts & `direnv`
 
 ```bash
-# Standard set:
-sec set database/prod/password "my-ultra-secure-pass"
+# Ultra-fast (<5ms) prompt indicator for Starship, Powerlevel10k, Zsh, or Fish
+sec prompt --format starship
 
-# Set with comments and metadata:
-sec set database/prod/password "my-ultra-secure-pass" --comment "production db password" --meta owner=devops --meta env=prod
-# Secret saved successfully.
-
-# Set with expiration limit (relative duration):
-sec set database/test/key "temporary-value" --expires 30d    # Expires in 30 days
-sec set database/test/key "temporary-value" --expires 12h    # Expires in 12 hours
-
-# Set with expiration limit (absolute datetime):
-sec set database/test/key "temporary-value" --expires "2026-12-31T23:59:59Z"
+# Install native `use sec-agent` helper into ~/.config/direnv/direnvrc
+sec init-direnv
 ```
-
-### 3.3. Read Secret (`sec get`)
-Frictionless retrieval from the memory cache of the daemon. This is extremely fast and can be called hundreds of times a day in your local pipelines and scripts with zero GUI prompts.
-
-*   **Raw Output (Default)**:
-    ```bash
-    sec get database/prod/password
-    # my-ultra-secure-pass
-    ```
-*   **JSON Format**: Outputs all data including comments, metadata, and timestamps (creation, last modification, and expiration date if configured).
-    ```bash
-    sec get database/prod/password --json
-    # {
-    #   "value": "my-ultra-secure-pass",
-    #   "comment": "production db password",
-    #   "metadata": {
-    #     "env": "prod",
-    #     "owner": "devops"
-    #   },
-    #   "created": "2026-07-20T22:04:14Z",
-    #   "last_modified": "2026-07-20T22:15:30Z"
-    # }
-    ```
-*   **Read Comment**:
-    ```bash
-    sec get database/prod/password --comment
-    # production db password
-    ```
-*   **Read Specific Metadata Field**:
-    ```bash
-    sec get database/prod/password --meta owner
-    # devops
-    ```
-
-### 3.3.1. Batch Group Loading (`sec load` & `sec run --group`)
-For project environments organized by hierarchy (e.g. `project/terraform/acceptance/` vs `project/terraform/dev/`), you can load or run scoped groups by path prefix in a single Unix Domain Socket IPC call:
-
-*   **Scoped Shell Sourcing (`sec load`)**:
-    ```bash
-    eval $(sec load project/terraform/acceptance)
-    # Automatically exports:
-    # export DB_PASS="..."
-    # export AWS_KEY="..."
-    ```
-*   **Scoped Process Injection (`sec run --group`)**:
-    ```bash
-    sec run --group project/terraform/acceptance -- terraform plan
-    ```
-*   **Batch Group Query (`sec get --prefix`)**:
-    ```bash
-    sec get project/terraform/acceptance/ --prefix [--json]
-    ```
-
-### 3.3.2. Secret Path Renaming & Namespace Refactoring (`sec mv` / `sec rename`)
-Redesign your secret taxonomy without reading, deleting, and re-creating paths manually:
-
-*   **Single Secret Move**:
-    ```bash
-    sec mv old-path/db-pass new-path/db-pass
-    # Renamed secret "old-path/db-pass" to "new-path/db-pass"
-    ```
-    *Preserves original secret values, comments, custom metadata, and creation timestamps.*
-
-*   **Prefix Group Refactoring**:
-    ```bash
-    sec mv legacy-project/ terraform/dev/ --prefix
-    # Renamed 5 secrets under prefix "legacy-project/" to "terraform/dev/"
-    ```
-
-### 3.3.3. Path Listing, Deletion, Diagnostics & Security Audits
-Enterprise controls for discovery, deletion, environment diagnostics, and compliance logging:
-
-*   **Secret Path Listing (`sec ls` / `sec list`)**:
-    ```bash
-    sec ls project/ [--json]
-    # Displays matching key paths without revealing raw values to terminal logs.
-    ```
-*   **Single & Group Secret Deletion (`sec rm` / `sec delete`)**:
-    ```bash
-    sec rm old-path/db-pass             # Delete single secret
-    sec rm legacy-project/ --prefix      # Batch delete matching prefix group
-    ```
-*   **Session & Environment Diagnostics (`sec status`)**:
-    ```bash
-    sec status
-    # === sec-agent Status & Diagnostics ===
-    # Active Profile:       default
-    # Daemon Version:       v1.1.0
-    # Session Status:       UNLOCKED (Authorized via Touch ID)
-    # Stored Secrets:       14 total (0 expired)
-    # Hard TTL Limit:       8h0m0s
-    # Inactivity Grace:     30m0s
-    ```
-*   **Security Access Audit Logging (`sec audit` / `sec log`)**:
-    ```bash
-    sec audit [--limit 50] [--json]
-    # Displays JSON records from ~/.config/sec/audit.log tracking process PIDs and actions.
-    ```
-
-### 3.3.4. Advanced Developer & Vault Tools (`sec diff`, `sec doctor`, `sec gen`, `sec cp`, `sec import`)
-*   **Environment Key Diff (`sec diff`)**:
-    ```bash
-    sec diff --other-profile prod [--prefix project/dev/]
-    sec diff .env
-    # Outputs added/missing key path diffs between profiles without exposing values.
-    ```
-*   **System Health Doctor (`sec doctor`)**:
-    ```bash
-    sec doctor
-    # Runs automated checks on Secure Enclave biometrics, Keychain, socket permissions, and runtime signing.
-    ```
-*   **Cryptographic Password Generator (`sec gen`)**:
-    ```bash
-    sec gen database/prod/password --length 32 [--no-symbols]
-    # Generates 32-character random string using crypto/rand and saves it directly into sec.
-    ```
-*   **Secret Key Duplication (`sec cp` / `sec copy`)**:
-    ```bash
-    sec cp project/dev/db-pass project/staging/db-pass
-    sec cp project/dev/ project/staging/ --prefix
-    # Duplicates keys or namespace trees into a new target path.
-    ```
-*   **Bulk Vault Payload Importer (`sec import`)**:
-    ```bash
-    sec import secrets.json --format doppler --prefix project/acceptance/
-    # Bulk imports Doppler, AWS, or custom JSON key-value files.
-    ```
-
-### 3.4. Expiration Policy & Recovery (`--show-expired`)
-When a secret reaches its expiration timestamp:
-- Normal queries (e.g. `sec get database/test/key`) will block, outputting `Error: Secret has expired` and returning exit code `1`.
-- To recover or read an expired secret value, pass the `--show-expired` flag:
-  ```bash
-  sec get database/test/key --show-expired
-  # temporary-value
-  ```
-
-#### Pipeline Examples:
-
-*   **Bash/Zsh**:
-    ```bash
-    export DB_PASS=$(sec get database/prod/password)
-    ```
-*   **Python**:
-    ```python
-    import subprocess
-    db_pass = subprocess.check_output(["sec", "get", "database/prod/password"]).decode().strip()
-    ```
-
-### 3.4. Close/Lock Session (`sec clear` / `sec close` / `sec lock`)
-Wipes the active decrypted secrets from memory and locks the store. Subsequent reads will fail until `sec open` is run again.
-
-```bash
-sec close
-# or
-sec lock
-# or
-sec clear
-# Session locked. Memory cache cleared.
-```
-
-### 3.5. Portable KeePassXC Backup (`sec backup`)
-Decrypts all secrets from the active session cache and compiles them into a standard KeePassXC `.kdbx` file. 
-
-You can run it interactively (which prompts for password twice) or script it using the `--password` (`-p`) parameter.
-
-#### Interactive:
-```bash
-sec backup my_backup.kdbx
-# Enter KeePassXC master password for backup: 
-# Confirm KeePassXC master password: 
-# Backup created successfully at: /Users/username/my_backup.kdbx
-```
-
-#### Scripted / Automated:
-```bash
-sec backup my_backup.kdbx -p "my-automated-vault-pass"
-# or
-sec backup my_backup.kdbx --password "my-automated-vault-pass"
-# Backup created successfully at: /Users/username/my_backup.kdbx
-```
-
-### 3.6. Portable KeePassXC Restore (`sec restore`)
-Imports secrets, comments, and custom metadata fields from a KeePassXC `.kdbx` database back into your active session database. If keys conflict, the backup file's values will overwrite the active session's entries.
-
-Similar to backup, it can be run interactively or automated.
-
-#### Interactive:
-```bash
-sec restore my_backup.kdbx
-# Enter KeePassXC master password for restore: 
-# Secrets restored successfully. Merged 5 entries into active session.
-```
-
-#### Scripted / Automated:
-```bash
-sec restore my_backup.kdbx -p "my-automated-vault-pass"
-# or
-sec restore my_backup.kdbx --password "my-automated-vault-pass"
-# Secrets restored successfully. Merged 5 entries into active session.
-```
-
-### 3.7. Multi-Project Isolation Profiles (`--profile` / `-P`)
-For strict logical and physical cryptographic isolation of secrets (such as separating freelance client work from corporate work), you can run multiple independent databases, sockets, and daemon sessions concurrently using profiles.
-
-To configure and route commands to a specific profile, you can either pass the `--profile` (`-P`) flag globally or set the `SEC_PROFILE` environment variable.
-
-#### Examples:
-
-*   **Open isolated profile (starts a dedicated daemon and Keychain key)**:
-    ```bash
-    sec open --profile client-x
-    # or
-    sec open -P client-x
-    ```
-*   **Write secret to profile**:
-    ```bash
-    sec set db/pass "value-x" --profile client-x
-    ```
-*   **Read secret from profile**:
-    ```bash
-    sec get db/pass --profile client-x
-    ```
-*   **Environment Variable Fallback**:
-    If you set the `SEC_PROFILE` variable, all commands automatically route to that profile without needing the CLI flag:
-    ```bash
-    export SEC_PROFILE="client-x"
-    sec get db/pass
-    # value-x
-    ```
-*   **Default Profile**:
-    If no flag is passed and `SEC_PROFILE` is not set, the tool falls back to the default profile (`default`) using `secrets.enc` and `sec.sock`.
-
-### 3.8. Process Environment Wrapper (`sec run`)
-To avoid writing credentials to files on disk, `sec run` launches any shell process (tests, deployment wrappers, or compilation scripts) with decrypted session secrets injected directly as uppercase environment variables in child process memory.
-
-#### 1. Which File Secrets Are Read From:
-Secrets are NOT read from plaintext files on disk. Instead, all credentials are read from the active session daemon memory, which loads the encrypted vault database:
-*   **Default Profile Store**: `~/.config/sec/secrets.enc`
-*   **Named Profile Store**: `~/.config/sec/profiles/<profile_name>/secrets.enc`
-*   **Decryption Master Key**: Hardware-sealed in the **macOS Secure Enclave** via the macOS Keychain (`SecAccessControl`).
-
-#### 2. Key Selection Algorithm (Which Keys are Injected):
-`sec run` selects which keys to load using the following resolution hierarchy:
-1.  **Group Prefix (`--group <prefix>`)**: If `--group <prefix>` is passed, `sec run` fetches only secrets matching `<prefix>/*`. The prefix is trimmed off for cleaner variable names (e.g. `acme-provider/vco_token` $\rightarrow$ `VCO_TOKEN`). Prints: `[INFO] Injecting 3 secret(s) matching group "acme-provider" into child process environment.`
-2.  **Workspace File (`.secrc`)**: If a `.secrc` or `.sec.json` file is present in the repository root, `sec run` automatically applies the configured `profile` and `prefix`.
-3.  **All Vault Secrets (Fallback)**: If no `--group` or `.secrc` is specified, `sec run` fetches **all active, non-expired keys** in the profile vault and prints an informational notice to `stderr`:
-    `[INFO] No --group or .secrc specified: Injecting all 14 active vault secret(s) into child process environment.`
-
-#### 3. Path-to-Environment-Variable Name Conversion:
-*   If a secret entry contains a custom **`env_alias`** metadata field (e.g., `env_alias = "VCO_TOKEN"`), that alias is used verbatim as the environment variable name.
-*   Otherwise, the secret path string is sanitized: converted to uppercase, slashes (`/`) and hyphens (`-`) are replaced with underscores (`_`), and non-alphanumeric characters are stripped (e.g. `database/prod/password` $\rightarrow$ `DATABASE_PROD_PASSWORD`).
-
-#### 4. Real-Time Stream Log Redaction (Default-On):
-*   By default, `sec run` intercepts child `stdout` and `stderr` streams in real time and replaces any occurrences of active vault secret strings with `[REDACTED_BY_SEC]`.
-*   Pass `--no-redact` if raw output is required for debugging.
-
-#### Usage:
-```bash
-sec run [--profile <name>] [--group <prefix>] [--no-redact] -- <command> [args...]
-```
-
-#### Example:
-```bash
-sec run --profile acme-provider --group orchestrator -- go test -v ./...
-# Executes test process with VCO_URL and VCO_TOKEN environment variables injected in memory and auto-redacted in logs
-```
-
-### 3.9. Shell Environment Exporter (`sec env`)
-Outputs standard POSIX-compliant shell exports for a specific namespace, facilitating one-command shell overrides.
-
-#### Usage:
-```bash
-sec env [<prefix>] [--profile <name>]
-```
-
-#### Example:
-```bash
-eval $(sec env acme-provider)
-# Loads all secrets matching the 'acme-provider' prefix as shell exports
-```
-
-### 3.10. Plaintext Database Exporter (`sec export`)
-Outputs the decrypted database in standard formats to support zero-friction tool decoupling and backup migrations to AWS Secrets Manager, Doppler, or standard environment exports.
-
-#### Options:
-*   `--format <json|env|aws|doppler>` / `-f <json|env|aws|doppler>`: Output format choice. Defaults to `json`.
-
-#### Format Specifications:
-*   `json` (Default): Returns full decrypted database entries JSON map.
-*   `env`: Outputs flat POSIX environment variables definitions.
-*   `aws`: Outputs a JSON list matching the bulk imports format for the `aws secretsmanager` CLI: `[{"SecretId": "key", "SecretString": "val"}]`.
-*   `doppler`: Outputs a flat JSON key-value map matching `doppler secrets upload` payload requirements.
-
-#### Example:
-```bash
-sec export --format doppler
-# {
-#   "DATABASE_PROD_PASSWORD": "value",
-#   "STRIPE_API_KEY": "value"
-# }
-```
-
-### 3.11. Onboarding Dotenv Migration (`sec migrate-local`)
-To safely onboard existing projects and clean up local configurations, `sec migrate-local` automatically scans a dotenv file, extracts key-value credentials, imports them into the enclave daemon, and sanitizes the file on disk.
-
-#### Options:
-*   `--prefix <namespace>`: Prefix namespace path to store the credentials under (defaults to `env`).
-
-#### Example:
-```bash
-sec migrate-local .env --prefix app-secrets --profile my-project
-# Successfully migrated 2 secret(s) to sec (profile: my-project). Dotenv file ".env" sanitized.
-```
-*   **Resulting `.env` content**:
-    ```ini
-    # Migrated to sec. Run your commands using: sec run --profile my-project -- <command>
-    DATABASE_PASSWORD="<migrated_to_sec>"
-    STRIPE_KEY="<migrated_to_sec>"
-    ```
-
-### 3.12. AI-Friendly Structured Help & Errors
-To allow AI coding agents to interact with `sec` cleanly and diagnose failures programmatically, the tool supports structured inputs/outputs:
-*   **JSON Schema Specification**: Run `sec help --format json` to get a structured JSON definition of all commands, flags, arguments, and exit error codes.
-*   **JSON Structured Errors**: Pass the global flag `--json-errors` to output any execution failures as a JSON string to `stderr` with programmatic error codes and remediation tips:
-    ```bash
-    sec get database/prod/password --json-errors
-    # Stderr output:
-    # {"success":false,"error":{"code":"SESSION_LOCKED","message":"Session locked or expired.","remediation":"Please run 'eval $(sec open)' to authorize your shell session."}}
-    ```
 
 ---
 
-### 3.13. Environment Isolation & Safety Guards (v1.4.0)
-To prevent running development tools against production orchestrators or cloud accounts, `sec` supports profile environment tagging and execution guards:
+## 4. Profiles & Multi-Environment `.secrc` Workspaces
 
-#### Profile Environment Tagging (`sec profile set-env`)
-Bind an explicit environment tier (`dev`, `dta`/`staging`, `prod`) to a vault profile:
+Isolate every project and deployment tier in its own encrypted vault file (`~/.config/sec-agent/secrets_<profile>.enc`) and daemon socket.
+
+### 4.1. Creating & Inspecting Profiles
+
 ```bash
+# Guided Dual-Slot profile creation (choose new 24-word seed or link existing master seed)
+sec profile new acme-dev --summary "Acme staging & development credentials"
+
+# Link an existing 24-word master recovery seed directly (cryptographically independent per profile)
+sec profile new acme-prod --reuse-seed --summary "Acme production credentials"
+
+# Tag profile environment tier (dev | dta | staging | prod)
 sec profile set-env prod --profile acme-prod
-sec profile set-env dev --profile acme-dev
+
+# Zero-biometric profile inventory and unencrypted metadata inspection
+sec profile ls --long
+sec profile describe acme-prod
+sec profile describe acme-prod --summary "Updated production API vault"
 ```
 
-#### Terminal Visual Color Badges
-Commands executed against tagged profiles render color-coded headers:
-- `dev`: `🟢 [ENV: DEV]` (Green header)
-- `dta` / `staging`: `🟡 [ENV: STAGING]` (Yellow header)
-- `prod`: `🔴 [ENV: PROD - CAUTION!]` (Red header)
+### 4.2. Schema v2 Multi-Environment `.secrc`
 
-#### Production Confirmation Guard (`--confirm-prod`)
-When running `sec run` or `sec get` against a profile tagged as `prod`:
-- **Interactive Mode**: Prompts for physical Touch ID or explicit confirmation before executing commands.
-- **Non-Interactive / CI Mode**: Requires passing `--confirm-prod` flag:
-  ```bash
-  sec run --confirm-prod --profile acme-prod -- terraform apply
-  ```
+Commit a `.secrc` file (also recognized as `.secenv` or `.sec.json`) at your repository root to bind environments, tiers, and default session policies without storing any secrets:
+
+```json
+{
+  "version": 2,
+  "default": "dev",
+  "environments": {
+    "dev":     { "profile": "acme-dev",     "tier": "dev",     "ttl": "12h", "auto_extend": true },
+    "staging": { "profile": "acme-staging", "tier": "staging" },
+    "prod":    { "profile": "acme-prod",    "tier": "prod" }
+  }
+}
+```
+
+Legacy v1 files (`{"profile": "acme-dev", "prefix": ""}`) remain 100% supported, along with `"extends": "global-shared"` for multi-profile key inheritance and `"flag_aliases"` for legacy flag injection.
+
+### 4.3. Context Switching & Production Blast-Radius Guardrails
+
+```bash
+# Inspect resolved workspace profile and tier for any directory (zero disk writes)
+sec which
+sec env ls
+
+# Switch active shell context strictly in process memory (zero disk writes)
+eval $(sec use staging)
+eval $(sec use --clear)
+
+# One-off command targeting a specific environment alias
+sec -E staging run -- npm test
+sec -E prod get payment-api/base_url
+```
+
+Any mutating command (`set`, `rm`, `mv`, `rollback`, `restore-deleted`, `rotate`) targeting a `tier: "prod"` environment requires interactive confirmation (`yes`) in a TTY, or an explicit `--confirm-prod` flag (or `SEC_CONFIRM_PROD=1`) in scripts and CI—preventing accidental production edits.
 
 ---
 
-### 3.14. Automated Token Rotation & Expiring Inventory (v1.6.0)
-To ensure zero-downtime token management, `sec-agent` supports registering custom rotation commands and inspecting expiring vault entries:
+## 5. Core Secret CRUD, Two-Tier Metadata & Versioning
 
-#### Secret Rotation Hook Registration (`sec-agent set --rotate-cmd`)
-Bind a custom rotation script command and rotation TTL duration to a secret entry:
-```bash
-sec-agent set acme-dev/vco_token "eyJhbGci..." --expires 30d \
-  --rotate-cmd "sec-agent run --profile acme-dev -- curl -s -X POST \$VCO_URL/portal/rest/login/enterpriseLogin -d '{\"username\":\"admin\",\"password\":\"\$VCO_PASSWORD\"}' | jq -r .token" \
-  --rotate-ttl 30d
+### 5.1. Storing Secrets Safely
+
+```mermaid
+flowchart TD
+  accTitle: Secret Ingestion Modes and Exposure Comparison
+  accDescr: Compares interactive hidden prompt, piped stdin, random generator, dotenv migration, and positional CLI arguments by shell history and process-table exposure risk.
+
+  Start["Need to store a secret"] --> Persona{"Caller type?"}
+  Persona -->|"Human developer"| Interactive["sec set <path>\n(Hidden TTY prompt,\n0% history/ps exposure)"]
+  Persona -->|"Script / AI / PEM key"| Stdin["... | sec set <path> --stdin [--no-trim]\n(Pipe stream,\n0% history/ps exposure)"]
+  Persona -->|"New random password"| Gen["sec gen <path> --length 32\n(In-daemon crypto/rand,\n0% exposure)"]
+  Persona -->|"Existing .env file"| Migrate["sec migrate-local .env\n(Bulk ingest + sanitize,\n0% exposure)"]
+
+  classDef start fill:#1e3a5f,stroke:#60a5fa,color:#f8fafc,stroke-width:2px
+  classDef decision fill:#4c1d95,stroke:#c084fc,color:#f8fafc,stroke-width:2px
+  classDef safe fill:#065f46,stroke:#34d399,color:#f8fafc,stroke-width:2px
+
+  class Start start
+  class Persona decision
+  class Interactive,Stdin,Gen,Migrate safe
 ```
 
-> [!WARNING]
-> **Token Rotation Dependency & Prerequisites**:
-> In many enterprise systems (e.g. Acme VCO, OAuth2 Password Grants, or Cloud IAM), **an expired token cannot renew itself using just the expired token value**.
-> 
-> To ensure seamless rotation:
-> 1. Store the underlying primary authentication credentials (e.g., `vco_username` and `vco_password`) in the same vault profile.
-> 2. Wrap your `--rotate-cmd` with `sec-agent run --profile <profile> -- <cmd>`. This allows the rotation script to receive `$VCO_USERNAME` and `$VCO_PASSWORD` in memory to authenticate to the login endpoint and issue a fresh token.
+<details>
+<summary>Accessible Walkthrough & Plain-ASCII Ingestion Guide</summary>
 
-#### Automated Token Rotation (`sec-agent rotate <path>`)
-Triggers execution of the registered rotation script in a memory-isolated process container, captures the new token string from stdout, updates the vault entry, and resets the expiration timer:
-```bash
-sec-agent rotate acme-dev/vco_token
-# [INFO] Executing rotation hook for 'acme-dev/vco_token'...
-# [✓] Secret 'acme-dev/vco_token' successfully rotated!
-# [✓] Expiration timer updated to: 2026-08-22T20:00:00Z
-```
+* **Human developers**: Run `sec set <path>` with no value argument to enter the secret at a hidden terminal prompt (zero shell history or `ps aux` exposure).
+* **Scripts, AI agents, and multiline keys/certs**: Pipe via `sec set <path> --stdin` (add `--no-trim` for PEM/OpenSSH keys to preserve trailing newlines).
+* **New passwords**: Use `sec gen <path> --length 32` so the daemon generates entropy directly via `crypto/rand`.
+* **Existing `.env` files**: Use `sec migrate-local .env --prefix <namespace>` to bulk-import and replace disk values with `<migrated_to_sec>`.
+* Avoid passing production secrets as positional CLI arguments (`sec set <path> "raw-value"`), as positional arguments appear in shell history and process tables.
 
-#### Expiring Vault Inventory (`sec ls --expiring [days]`)
-List all secret entries expiring within N days (default 7 days) across your profile:
-```bash
-sec ls --expiring 14d
-# ⚠️ EXPIRATION WARNING: 2 secret key(s) expiring within the next 14 day(s)!
-# KEY PATH                            EXPIRATION DATE           REMAINING
-# ---------------------------------------------------------------------------
-# acme-dev/vco_token      2026-07-26T18:00:00Z      3 day(s)
-```
-
----
-
-### 3.15. Global Workstation Status Dump (`sec status --all`) (v1.7.0)
-To inspect all registered project profiles, background daemon processes, session lock states, environment tiers, and namespace inventories in a single view:
-```bash
-sec status --all
-```
-Output:
 ```text
-=== sec-agent Global Workstation Status & Inventory ===
-CLI Version:            v1.7.0 (Build Date: 2026-07-23)
-Config Directory:       ~/.config/sec-agent
+Need to store a secret?
+  |-- Human developer  --> sec set <path>                          (hidden TTY prompt)
+  |-- Script / AI / PEM -> ... | sec set <path> --stdin [--no-trim] (stdin pipe)
+  |-- Random password  --> sec gen <path> --length 32              (in-daemon crypto/rand)
+  +-- Existing .env    --> sec migrate-local .env                  (bulk import + sanitize)
+```
 
-PROFILE NAME             ENV TIER   SESSION STATUS    STORED KEYS  EXPIRED
---------------------------------------------------------------------------------
-default                  DEV🟢      UNLOCKED (TouchID) 14           0
-acme-dev   DEV🟢      UNLOCKED (TouchID) 8            0
-acme-prod  PROD🔴     LOCKED            6            1
+</details>
 
-=== Key Vault Namespaces & Groups Across Profiles ===
- • default                 : bgp/ (3), aws/ (2)
- • acme-dev  : orchestrator/ (2), database/ (1)
- • acme-prod : orchestrator/ (2), audit/ (4)
+### 5.2. Two-Tier Metadata, Inspection & Relabeling
+
+Every secret supports a 1-line `--desc`, multiline operational `--notes` (editable in `$EDITOR`), `--comment`, custom `--meta key=value` tags, `--env-alias`, `--expires`, and `--rotate-cmd`:
+
+```bash
+# Store with two-tier metadata, expiry, and environment alias
+sec set payment-api/api_key --stdin \
+  --desc "Primary payment gateway token" \
+  --notes "Rotate every 90d in billing console" \
+  --env-alias PAYMENT_API_KEY \
+  --expires 90d \
+  --meta owner=payments
+
+# Inspect full metadata, version, access metrics, and notes (without printing plaintext)
+sec describe payment-api/api_key
+sec describe payment-api/api_key --json
+
+# Edit multiline operational runbooks in $EDITOR (0600 temp file, shredded on close)
+sec edit-notes payment-api/api_key
+
+# Update metadata without touching or retyping the secret value
+sec relabel payment-api/api_key --expires 180d --meta tier=critical
+
+# Audit hygiene: find bare secrets missing description, notes, or expiration
+sec ls --incomplete        # alias: sec ls --hygiene
+sec ls --expiring 14
+sec ls --stale 30
+sec ls --long
+```
+
+### 5.3. Reading, Copying, Versioning & Soft-Delete Recovery
+
+```bash
+# Retrieve a value, metadata field, or complete record subtree
+sec get payment-api/api_key
+sec get payment-api/ --record --json
+sec get payment-api/api_key --meta owner
+
+# Rename, copy across profiles, and diff profiles without exposing values
+sec mv legacy/ payment-api/ --prefix
+sec cp shared/ca_cert tls/ca_cert --from-profile global-shared --to-profile acme-prod
+sec diff-profiles acme-dev acme-prod
+
+# Chronological version history and non-destructive rollback
+sec history payment-api/api_key
+sec rollback payment-api/api_key --version 2
+
+# Soft-delete by default, inspect trash, restore, or hard-delete
+sec rm payment-api/old_key
+sec ls --trash
+sec restore-deleted payment-api/old_key
+sec rm payment-api/old_key --permanent
+
+# Execute a registered rotation command and reset expiry
+sec rotate payment-api/api_key
 ```
 
 ---
 
-### 3.16. Migration Example Prompts & Git History Security Protocol (v1.7.0)
+## 6. Zero-Plaintext Execution & Stream Injection
 
-#### AI Assistant Migration Prompts
-When prompting AI coding assistants (such as Antigravity, GitHub Copilot, or Cursor) to onboard a repository or folder to `sec-agent`, use the following copy-pasteable prompt templates:
+Never write secrets back to disk to run your tools. Choose the injection primitive that fits the target tool:
 
-* **Prompt A (Repository Onboarding)**:
-  > *"Migrate all plaintext credentials from `.env` in this workspace into a project-scoped `sec` vault profile named `<project-dev>`, sanitize `.env` to `<migrated_to_sec>` placeholders, and create a `.secrc` file in the project root."*
+```bash
+# 1. Process ENV injection with real-time stdout/stderr redaction (including Base64 & URL-encoded forms)
+sec run --redact -- go test ./...
 
-* **Prompt B (Multi-File Sweep)**:
-  > *"Scan this repository for any `.env`, `.env.local`, or `.env.development` files. Migrate all credentials to `sec` under group prefix `app/env/`, sanitize local disk files, and configure `sec run -- <cmd>` in our Makefile/package.json."*
+# 2. Least-privilege key scoping & dry-run preview (zero Touch ID needed for dry-run plan check when unlocked)
+sec run --allow-keys PAYMENT_API_URL,PAYMENT_API_KEY --dry-run -- make deploy
+sec run --group cloud-infra/staging -- terraform plan
 
-#### Git History Exposure Caution & Remediation Protocol
-> [!CAUTION]
-> **Git History Exposure Warning**:
-> Running `sec migrate-local .env` sanitizes local disk files to `<migrated_to_sec>` placeholders. **However, if `.env` was previously committed to Git, those plaintext credentials STILL EXIST permanently in Git commit history!**
+# 3. Ephemeral mode-0600 temp files (zero-filled and shredded on exit or SIGINT/SIGTERM)
+sec run --temp-file KUBECONFIG=clusters/dev-kubeconfig -- kubectl get pods -A
+sec run --temp-file NETRC=auth/netrc -- curl --netrc-file "$NETRC" https://api.internal/health
 
-**Remediation Steps**:
-1. **Rotate Credentials Immediately**: Assume any key ever committed to a Git repository is compromised.
-2. **Purge File from Git History**:
-   ```bash
-   pip install git-filter-repo
-   git filter-repo --path .env --invert-paths --force
-   ```
-3. **Force-Push Cleaned History to Remote**:
-   ```bash
-   git push origin --force --all --tags
-   ```
-   > [!IMPORTANT]
-   > **Branch Protection & Admin Rights**: Force-pushing rewritten Git history requires **Repository Admin privileges**. If branch protection rules are enabled on `main`/`master` (e.g. GitHub/GitLab "Block force pushes"), an admin must temporarily toggle off branch protection in *Repository Settings -> Branches* before executing `git push --force`.
-   >
-   > **Always Rotate Secrets**: Force-pushing removes commits from the remote repository, but existing local clones or forks may still hold old commit objects. **Rotating the secrets remains mandatory.**
+# 4. In-memory stdin injection and raw binary piping
+sec run --stdin-key kdbx/master_key -- keepassxc-cli ls archive.kdbx
+sec pipe kdbx/master_key | keepassxc-cli ls archive.kdbx
+
+# 5. Template evaluation with cross-profile interpolation (@<profile>:<key>)
+sec stream --template "export API_KEY='{{payment-api/api_key}}' CA='{{@global-shared:pki/ca_cert}}'" | sh
+
+# 6. Vault-stored executable scripts executed in RAM via stdin (zero .zsh_history, temp files, or audit.log trace)
+echo 'curl -fsS -H "Authorization: Bearer $API_TOKEN" https://api.internal/status' | sec exec save healthcheck --stdin
+sec exec healthcheck
+
+# 7. Standalone log stream redactor
+cat application.log | sec redact
+
+# 8. IDE debug proxy & launch.json helper (VS Code / Antigravity)
+sec init-ide
+sec ide-proxy --profile acme-dev -- go test ./...
+```
 
 ---
 
-### 3.17. Project Vault Governance & Namespace Best Practices (v1.7.0)
-For clean, enterprise-grade secret governance across team projects:
-1. **One Profile Per Environment**: Create dedicated vault profiles per project and environment tier (`--profile acme-dev`, `--profile acme-prod`).
-2. **Namespace Group Prefixes**: Structure secret paths using functional group prefixes (`orchestrator/`, `database/`, `aws/`).
-3. **Repository `.secrc` Config**: Always commit a `.secrc` file to repository roots containing `{"profile": "<project-dev>", "prefix": "<namespace>"}` so developers and AI agents can execute `sec run -- <cmd>` without remembering flags.
+## 7. Opaque CLI Invocation (`sec -` / `--cmd-fd`)
+
+For sensitive or long-running commands (`sec backup run`, `sec exec`, `sec ssh`, or targeted `--profile` reads), avoid putting profile names, key paths, or job names in `ps aux` by passing the command vector over stdin (`sec -`) or an inherited file descriptor (`sec --cmd-fd <n>`, `n >= 3`):
+
+```bash
+# JSON string array (lossless) with `exec` so the outer shell disappears from pstree immediately
+exec sec - <<<'["--profile", "acme-prod", "backup", "run", "nas-sync"]'
+
+# POSIX shell-quoted line fallback
+exec sec - <<<'--profile acme-dev get "payment-api/api_key"'
+
+# Keep stdin (FD 0) free for `set --stdin` or TTYs using --cmd-fd 3
+printf 'my-secret-value' | sec --cmd-fd 3 3<<<'["--profile","acme-prod","set","api/token","--stdin"]'
+```
+
+* Payloads are capped at `64 KiB`, zeroed in memory immediately after parsing, reject recursive opaque invocations, and exit with code `2` on malformed input.
+* Background daemons spawned by `sec open` and `sec restart --hot-reload` automatically launch via `--cmd-fd` and omit `SEC_PROFILE` from `cmd.Env`, keeping unlocked profile names hidden in `ps aux` and `ps eww`.
+* **Residual-Trace Note**: In interactive shells or AI tool runners, the shell's own invocation line can still appear in shell history or tool transcripts before `exec` completes. Never place raw secret values inside the command vector itself; pipe secrets separately via `--stdin` or reference vault keys.
 
 ---
 
-### 3.18. Granular Key Scoping, Dry-Run Inspection & Entropy Audit (v1.8.0)
+## 8. Native Pure-Go SSH Client & Key Lifecycle (`sec ssh`)
 
-#### Granular Subprocess Key Scoping (`sec run --allow-keys`)
-Enforce the Principle of Least Privilege (PoLP) by restricting child process injection exclusively to specified keys or environment variable aliases:
+`sec ssh` uses an embedded pure-Go SSH engine (`golang.org/x/crypto/ssh`) for both password and private-key authentication—requiring **zero external `sshpass` tools** and **zero private key files on disk**.
+
 ```bash
-sec run --allow-keys VCO_URL,VCO_ENTERPRISE_ID -- make test-unit
+# Ingest an OpenSSH/PEM private key into vault, shred source + companion .pub, and sanitize known_hosts
+sec ssh import-key edge-01 ~/.ssh/id_ed25519 --shred
+
+# Preserve companion .pub if required by an external portal
+sec ssh import-key edge-01 ~/.ssh/id_ed25519 --shred --keep-pub
+
+# Ingest a shared fleet key for O(1) single-point rotation across many hosts
+sec ssh import-key --shared fleet_admin ~/.ssh/id_ed25519_fleet --shred
+sec ssh init leaf-01 --host 10.10.0.11 --user admin --key-secret fleet_admin
+
+# Connect interactively or execute remote commands (host keys pinned in vault via TOFU)
+sec ssh leaf-01
+sec ssh leaf-01 --tofu -- "uname -a"
+
+# Inspect or reset vault-pinned host key fingerprints
+sec ssh host-key show leaf-01
+sec ssh reset-host-key leaf-01
+
+# Scrub target hostnames, IPs, and HMAC-SHA1 hashed entries from ~/.ssh/known_hosts
+sec ssh sanitize --all
+
+# Ephemeral in-memory SSH agent for git/ansible/terraform without disk keys
+sec run --ssh-key-secret ssh/shared/fleet_admin/private_key -- git fetch origin
 ```
 
-#### Subprocess Injection Dry-Run (`sec run --dry-run`)
-Inspect target environment variable mappings and value lengths without executing the command or prompting for Touch ID authentication:
+If a legacy environment specifically requires `/usr/bin/ssh`, pass `--openssh --no-trace` to delegate through an ephemeral in-memory agent with `UserKnownHostsFile=/dev/null` and `IdentitiesOnly=yes`, preventing hostname and endpoint metadata leakage into `~/.ssh/known_hosts`.
+
+---
+
+## 9. 3-Mode Zero-Leak Encrypted Backups (`sec backup`)
+
+`sec backup` runs vault-encrypted, privacy-preserving multi-folder `rsync` jobs across three transports:
+
+1. **SSH Push (`ssh`, default)**: Local folder -> remote SSH host via `sec-agent`'s in-memory Go SSH bridge (`sec ssh-stdio`), zero local `ps aux` host/path exposure.
+2. **Local Direct (`--local`)**: Local folder -> local external drive with fail-closed macOS `/Volumes/<MountName>` `statfs` `Fsid` mount verification and an ephemeral `0700` symlink staging dir (`/tmp/s<rand>/`).
+3. **SSH Pull (`--pull`)**: Remote Linux/macOS host -> local external drive (`rsync --server --sender`, strictly read-only on remote) combining the encrypted Go SSH bridge with mount-guarded local staging.
+
 ```bash
-sec run --dry-run -- make testacc
-# === Dry-Run: Subprocess Secret Injection Plan ===
-# Target Command:     make testacc
-# Vault Profile:      acme-dev (Tier: DEV)
-# INJECTED ENV VAR    VAULT KEY PATH                     VALUE PREVIEW
-# --------------------------------------------------------------------------------
-# VCO_URL             acme-dev/vco_url     [REDACTED_BY_SEC] (28 chars)
-# VCO_TOKEN           acme-dev/vco_token   [REDACTED_BY_SEC] (48 chars)
+# Mode 1: SSH push backup
+sec backup init nas-push \
+  --target backup@10.0.0.50 \
+  --local-base ~ \
+  --remote-base /Volumes/Archive/Workstation \
+  --timeout 180 --server-alive-interval 30 --server-alive-count-max 4
+sec backup add-folder nas-push "Documents" --exclude "tmp/"
+
+# Mode 2: Local external disk backup (fail-closed /Volumes mount guard)
+sec backup init usb-disk --local --local-base ~ --dest-base /Volumes/BackupDisk/Workstation --folder projects
+
+# Mode 3: Remote-to-local SSH pull backup
+sec backup init server-pull --pull --target app-server --source-base ~ --dest-base /Volumes/BackupDisk/AppServer --folder configs
+
+# Run with privacy-preserving summary output (zero filenames/paths by default)
+exec sec - <<<'["backup","run","nas-push"]'
+
+# Print deduplicated exclude suggestions for TCC/permission errors
+sec backup run usb-disk --suggest-excludes
 ```
 
-#### Side-Channel Safe Entropy Linter (`sec check --scan-weak`)
-Scan stored passwords against Shannon entropy thresholds ($H < 3.0$) and common weak dictionary defaults without revealing secret values, character counts, or raw metrics:
+Key v2.24.0 safety and observability guarantees:
+* **Destination Status & Reconstruction Files**: Automatically writes `backup_status_<slug>.json` and `backup_status_<slug>.md` at `dest_base` with source/destination mapping, `last_run`, `last_success`, 5-run rolling `recent_runs`, effective `rsync` flags/excludes, overwrite/retention policy, and a credential-free `reconstruct_command` (opt out with `--no-status-file` or `"disable_status_file": true`).
+* **Network-Mount Hardening**: Detects `smbfs`/`cifs`/`nfs`/`afpfs`/`webdav` sources, runs a `5s` pre-flight probe, auto-excludes Windows SMB junk (`$RECYCLE.BIN`, `System Volume Information`, `Thumbs.db`), and applies safe stall timeouts.
+* **Watchdog & Overlap Guard**: Opt-in `--no-progress-timeout <dur>` stall watchdog (requires GNU `rsync`, `brew install rsync`) and always-on atomic overlap guards in `~/.config/sec-agent/backup-guards/`.
+* **Unavoidable-Trace Note**: Generic `rsync` flags lacking environment-variable equivalents (such as `--modify-window`, `--timeout`, `--partial`, `--stats`, `--exclude-from=/dev/fd/3`) and `rsync`'s own `rsync --server ... . t` invocation of `$RSYNC_RSH` remain visible in `ps aux`; they contain zero folder names, volume paths, hostnames, or credentials.
+
+See [Disaster Recovery & Backups](disaster_recovery_and_backups.md) for full details and KeePassXC `.kdbx` export/import workflows.
+
+---
+
+## 10. Security Scanning, Git Hooks & Drift Checks
+
 ```bash
+# Hybrid multi-engine credential scan (sec-native + gitleaks + optional trufflehog)
+# Produces a 3-tier Security Improvement Action List (READY_NOW, NEEDS_WORKSPACE_ADAPTATION, SEC_AGENT_EXTENSION_OPPORTUNITY)
+sec scan .
+sec scan . --git-history --deep --output .sec-audit-actions.json
+
+# Install built-in pre-commit privacy guard (blocks staged .env files, tokens, and active vault matches)
+sec githook install
+sec githook install --global
+
+# Audit shell scripts for plaintext password flags (-p, --password)
+sec check --scripts .
+
+# Audit weak password entropy and workstation shell history leaks
 sec check --scan-weak
-# === Vault Secret Password Entropy & Weakness Scan ===
-# KEY PATH                            STATUS
-# ------------------------------------------------------------
-# database/dev_pass                   PASS [✓]
-# test/dummy_pass                     WEAK ENTROPY [⚠️]
-```
-
-#### Workstation Shell History Leak Audit (`sec check --leaks`)
-Scan local shell history files (`.zsh_history`, `.bash_history`, `.config/fish/fish_history`) using a dual-engine architecture combining exact vault secret matching and regex rules:
-```bash
 sec check --leaks
-# === 🛡️ Workstation Shell History & Secret Leak Audit ===
-# Auditing discovered history files: ~/.zsh_history, ~/.bash_history
-#
-# ⚠️  [FOUND] 1 Potential Secret Leak(s) Detected!
-#
-# 1. Vault Exact Match
-#    • Secret Path:   acme-dev/vco_password
-#    • Location:      ~/.zsh_history (Line 842)
-#    • Leaked Snippet: sec set acme-dev/vco_password [REDACTED_BY_SEC]
-#
-# === 🛠️ Recommended Safe Remediation Commands ===
-#   LC_ALL=C sed -i '' '842d' ~/.zsh_history
-#   history -r
-```
 
-#### Encrypted Vault Sync (`sec sync export / import`)
-Export and import encrypted vault packages for non-production team distribution:
-```bash
-sec sync export ./team-dev-vault.kdbx
-sec sync import ./team-dev-vault.kdbx
+# Verify remote host configuration parity without exposing plaintext
+sec check --remote deploy@api.prod --env API_TOKEN=prod/api_token
+sec check --ping-host 10.0.0.50:22
 ```
 
 ---
 
-### 3.19. Secret Ingestion Governance & Security Vector Matrix
+## 11. Hardened Web GUI (`sec-agent gui` / `SecAgent.app`)
 
-To protect local development credentials from side-channel leakage, `sec-agent` provides multiple secret ingestion methods. Each method balances security, human usability, and non-interactive automation:
+Launch the local visual vault inspector from your terminal or Spotlight:
 
-```
-                                  ┌───────────────────────────┐
-                                  │   SECRET INGESTION MODE   │
-                                  └─────────────┬─────────────┘
-                                                │
-                       ┌────────────────────────┼────────────────────────┐
-                       ▼                        ▼                        ▼
-           [ Interactive Hidden Prompt ]   [ Piped Stdin (--stdin) ]   [ Direct Positional Value ]
-                       │                        │                        │
-             • Terminal Echo Off      • Read from stdin stream • Simple CLI argument
-             • Zero ps aux leaks      • Zero ps aux leaks      • Visible in ps aux
-             • Zero .zsh_history      • Zero .zsh_history      • Logged in .zsh_history
-                       │                        │                        │
-                       ▼                        ▼                        ▼
-           [ RECOMMENDED: Humans ]   [ RECOMMENDED: AI / Scripts ] [ Ephemeral Dev Testing ]
+```bash
+sec-agent gui                 # serves on http://127.0.0.1:9876
+sec-agent gui --port 9900     # custom localhost port
 ```
 
-#### Security Vector Comparison & Decision Matrix
-
-| Ingestion Method | Shell History Risk (`.zsh_history`) | Process Table Risk (`ps aux`) | Non-Interactive Script & AI Compatible? | Recommended Use Case & Persona | Why Preferred / Why Avoided |
-| :--- | :---: | :---: | :---: | :--- | :--- |
-| **`sec set <path>`** *(Interactive)* | **SAFE (0%)** | **SAFE (0%)** | ❌ Requires TTY | **Human Developers** | **PREFERRED for Humans**: Reads via `term.ReadPassword` with double confirmation. Value never touches `os.Args` or history logs. |
-| **`echo $VAL \| sec set <path> --stdin`** *(Piped Stdin)* | **SAFE (0%)** | **SAFE (0%)** | ✅ **100% Compatible** | **AI Subagents, Shell Scripts, CI/CD** | **PREFERRED for Automation & AI**: Fully non-interactive, reads directly from `stdin` stream without exposing raw keys in `ps aux` process lists. |
-| **`sec set <path> <value>`** *(Positional)* | ⚠️ Risk (CLI text) | ⚠️ Risk (Visible in `ps`) | ✅ **100% Compatible** | **Ephemeral Local PoCs** | **AVOID for Production Keys**: Handy for quick non-sensitive dev testing, but CLI text can be logged to `.zsh_history` or read by local processes via `ps aux`. |
-| **`sec gen <path> --length 32`** *(Generator)* | **SAFE (0%)** | **SAFE (0%)** | ✅ **100% Compatible** | **Random Password Creation** | **PREFERRED for New Keys**: Generates high-entropy passwords directly inside the enclave daemon without human or script handling. |
-| **`sec migrate-local .env`** *(Dotenv Import)* | **SAFE (0%)** | **SAFE (0%)** | ✅ **100% Compatible** | **Workspace Dotenv Cleanup** | **PREFERRED for Project Onboarding**: Ingests `.env` key-value pairs in bulk and sanitizes disk files to `<migrated_to_sec>` placeholders. |
+* **Architecture**: Localhost-only HTTP/JSON REST server (`127.0.0.1:9876`, zero WebSockets, zero remote origins).
+* **Session Hardening**: Opens your browser with a single-use `gui_token`, immediately exchanging it for an `HttpOnly; SameSite=Strict` session cookie and enforcing single-tab ownership via an `X-Tab-ID` header on a 6-second `/api/heartbeat` loop (duplicate tabs receive `403 Forbidden`).
+* **Clipboard Auto-Wipe**: One-click secret copies automatically schedule `sec clipboard-wipe --ttl 15s` to clear macOS clipboard contents.
 
 ---
 
-### 3.20. Post-Quantum Cryptography (PQC) Readiness & Decoupled Cryptography Architecture
+## 12. Subagent Leases, Snapshots & Keychain Governance
 
-`sec-agent` is engineered with a **forward-looking, modular cryptographic threat model**:
+### 12.1. Self-Destructing Subagent Leases (`sec lease`)
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                    SEC-AGENT DECOUPLED CRYPTO ARCHITECTURE                 │
-└─────────────────────────────────────────────────────────────────────────────┘
+```bash
+# Delegate time-bound access to a single key path for an AI subagent
+lease_token=$(sec lease acme-dev/api_token --ttl 15m)
 
-  FRONTEND & CLI INTERFACE (STABLE & UNTOUCHED BY CRYPTO UPGRADES)
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │ sec-agent open  │  sec-agent run  │  sec-agent check  │  AI Agent Skill │
-  └─────────────────────────────────────────────────────────────────────────┘
-                                     │
-                    IPC / System Calls (Stable Contract)
-                                     │
-  BACKEND CRYPTOGRAPHIC ENGINE (ISOLATED IN internal/crypto/)
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │ CURRENT: AES-256-GCM + Secure Enclave + Argon2 / PBKDF2                 │
-  ├─────────────────────────────────────────────────────────────────────────┤
-  │ FUTURE PQC UPGRADE: NIST Post-Quantum Algorithms (ML-KEM / Kyber, etc.) │
-  └─────────────────────────────────────────────────────────────────────────┘
+# Revoke immediately upon task completion
+sec lease revoke "$lease_token"
 ```
 
-#### 1. Threat Model for Stolen Database Payloads (`secrets.enc`)
-Exposing the encrypted database file `secrets.enc` (for instance, via a compromised corporate laptop, IT remote support backup, or MDM software inventory scanner) yields **zero actionable plaintext data**. Payloads are encrypted at rest using AES-256-GCM sealed inside the macOS Secure Enclave. AES-256 provides **128 bits of post-quantum security** against Grover's quantum search algorithm, rendering brute-force attacks mathematically impossible with both classical and near-term quantum supercomputers.
+### 12.2. Point-in-Time Vault Snapshots (`sec snapshot`)
 
-#### 2. Decoupled Architecture for Seamless PQC Upgrades
-The CLI command parser (`cmd/sec/main.go`), IPC socket protocols, `.secrc` loaders, and AI Agent Skills are strictly decoupled from the internal cryptographic engine (`internal/crypto/crypto.go`). 
+Every vault mutation automatically creates an indexed `.enc` + `.meta.json` snapshot under `~/.config/sec-agent/snapshots/<profile>/` and prunes older entries beyond `25` per profile (`SEC_MAX_SNAPSHOTS`):
 
-If future breakthroughs in quantum computing require upgrading to NIST-standardized Post-Quantum Cryptography (PQC) algorithms (such as ML-KEM/Kyber or ML-DSA/Dilithium), **the backend cryptographic engine can be upgraded inside `internal/crypto` without breaking CLI flags, shell wrappers, or AI Agent Skills.**
+```bash
+sec snapshot list
+sec snapshot create --comment "Before production key rotation"
+sec snapshot restore <SNAPSHOT_ID> --force
+sec snapshot prune --keep 15 --all
+```
+
+### 12.3. Keychain Biometric Binding & Downgrade Prevention (`sec keychain`)
+
+After upgrading `sec-agent`, the first `sec open` automatically evicts older-version daemons and re-seals macOS Keychain items to the active binary's `CDHash`, purging historical binary ACLs. Inspect or prune manually at any time:
+
+```bash
+sec keychain status
+sec keychain prune --all
+```
 
 ---
 
-## 4. Troubleshooting & Verification
+## 13. Troubleshooting & Diagnostics
 
-### Verifying Hardened Runtime
-Ensure the binary signature flags have the `runtime` attribute:
 ```bash
-codesign -d --verbose sec
-# CodeDirectory v=20500 size=10797 flags=0x10002(adhoc,runtime)
-```
+# Fast (<5ms) session & socket check
+sec status --quick
 
-### Resetting Configuration
-To reset all keys and clear configuration states, delete the local `sec` directory:
-```bash
-rm -rf ~/.config/sec/
+# Global multi-profile inventory & namespace summary
+sec status --all
+
+# Deep workstation diagnostics (vault envelopes, Slot 1 presence, Keychain, permissions, Hardened Runtime)
+sec doctor
+sec doctor --repair           # offline auto-repair for multi-nested vault envelopes
+
+# View recent daemon security audit trail
+sec audit --limit 50
+
+# Preview and reclaim legacy snapshot/socket clutter
+sec cleanup --dry-run
+sec cleanup
+
+# Verify macOS Hardened Runtime code signature
+codesign -d --verbose "$(which sec-agent)"
 ```
-The next `sec open` run will automatically generate a new master key and set up a new store.

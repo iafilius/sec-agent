@@ -1,8 +1,10 @@
 {
-  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/iafilius/sec-agent/docs/schemas/vault_envelope.schema.json",
   "title": "sec-agent v2.0 Vault Envelope Schema",
-  "description": "On-disk JSON envelope structure for encrypted v2.0 Dual-Slot profile databases",
+  "description": "On-disk JSON envelope structure for encrypted v2.0 Dual-Slot profile vault databases (~/.config/sec-agent/secrets.enc and secrets_<profile>.enc). Mirrors store.VaultEnvelope and store.Slot1Header in internal/store/vault.go.",
   "type": "object",
+  "additionalProperties": false,
   "required": [
     "schema_version",
     "upgraded_at",
@@ -11,21 +13,38 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "enum": ["2.0"],
-      "description": "Vault envelope version string"
+      "const": "2.0",
+      "description": "Vault envelope format version string. Must be \"2.0\"."
     },
     "upgraded_at": {
       "type": "string",
       "format": "date-time",
-      "description": "RFC3339 UTC timestamp when vault envelope was created/upgraded"
+      "description": "RFC3339 UTC timestamp when the vault envelope was created or migrated to v2.0."
+    },
+    "summary": {
+      "type": "string",
+      "description": "Optional human-readable profile description stored in the unencrypted outer envelope so profile listing can display context without requiring Touch ID decryption."
     },
     "master_key_sha256": {
       "type": "string",
-      "description": "First 16 hex characters of SHA-256(masterKey) fingerprint"
+      "pattern": "^[0-9a-fA-F]{16}$",
+      "description": "First 16 hexadecimal characters of SHA-256(masterKey) used for key-match verification across snapshots and audit records."
     },
     "slot1": {
+      "$ref": "#/$defs/slot1Header",
+      "description": "Optional LUKS-style Slot 1 BIP39/Argon2id recovery slot header. Slot 0 (Touch ID / Secure Enclave) master key is kept strictly in macOS Keychain and never serialized on disk."
+    },
+    "payload": {
+      "type": "string",
+      "contentEncoding": "base64",
+      "minLength": 1,
+      "description": "Base64-encoded 12-byte random nonce prepended to the AES-256-GCM encrypted JSON serialization of store.EncryptedStore."
+    }
+  },
+  "$defs": {
+    "slot1Header": {
       "type": "object",
-      "description": "LUKS-style Slot 1 BIP39/Argon2id recovery slot header",
+      "additionalProperties": false,
       "required": [
         "argon2_salt",
         "wrapped_key"
@@ -34,19 +53,16 @@
         "argon2_salt": {
           "type": "string",
           "contentEncoding": "base64",
-          "description": "Base64-encoded 16-byte random salt used during Argon2id key derivation"
+          "minLength": 1,
+          "description": "Base64-encoded random 16-byte salt used with Argon2id KDF to derive the Slot 1 wrapping key from the 24-word BIP39 recovery mnemonic."
         },
         "wrapped_key": {
           "type": "string",
           "contentEncoding": "base64",
-          "description": "Base64-encoded 12-byte nonce prepended to AES-256-GCM encrypted master key ciphertext"
+          "minLength": 1,
+          "description": "Base64-encoded 12-byte nonce prepended to AES-256-GCM(argon2id(seed, salt), masterKey)."
         }
       }
-    },
-    "payload": {
-      "type": "string",
-      "contentEncoding": "base64",
-      "description": "Base64-encoded 12-byte nonce prepended to AES-256-GCM encrypted EncryptedStore JSON payload"
     }
   }
 }

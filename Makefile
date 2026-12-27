@@ -4,7 +4,7 @@ LDFLAGS := -ldflags "-X main.Version=$(VERSION) -X main.BuildDate=$(BUILD_DATE)"
 SDKROOT ?= $(shell if [ -d /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ]; then echo /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk; elif [ -d /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk ]; then echo /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk; else xcrun --show-sdk-path; fi)
 export SDKROOT
 
-.PHONY: all build clean test codesign verify-sip sec-check sync package gui-app app install-app icon
+.PHONY: all build clean test codesign verify-sip privacy-check sec-check docs-build sync package gui-app app install-app icon
 
 all: build codesign app
 
@@ -84,7 +84,7 @@ verify-sip: build codesign
 
 privacy-check:
 	@chmod +x scripts/privacy_audit.sh
-	@./scripts/privacy_audit.sh publish
+	@if [ -d publish ]; then ./scripts/privacy_audit.sh publish; else ./scripts/privacy_audit.sh .; fi
 
 sec-check: privacy-check
 	@echo "=== Running Go Vet ==="
@@ -94,12 +94,43 @@ sec-check: privacy-check
 	@echo "=== Running Go AST Security Checker (gosec) ==="
 	@if [ -f $$HOME/go/bin/gosec ]; then $$HOME/go/bin/gosec -exclude=G115 ./...; else gosec -exclude=G115 ./...; fi
 
+docs-build:
+	@echo "=== Compiling ArchiMate 3.2 PlantUML Viewpoints to Pure-Vector SVG ==="
+	@mkdir -p docs/architecture/diagrams/svg
+	@if command -v plantuml >/dev/null 2>&1; then \
+		for f in docs/architecture/diagrams/src/*.puml; do \
+			[ -f "$$f" ] || continue; \
+			base=$$(basename "$$f" .puml); \
+			echo "  -> Rendering $$base.svg"; \
+			plantuml -pipe -tsvg < "$$f" > "docs/architecture/diagrams/svg/$$base.svg"; \
+		done; \
+	else \
+		echo "⚠️  plantuml not installed; keeping existing pre-rendered SVGs."; \
+	fi
+	@echo "=== Building Executive A4 Architecture PDF (pandoc + weasyprint) ==="
+	@if command -v pandoc >/dev/null 2>&1 && command -v weasyprint >/dev/null 2>&1 && [ -f docs/architecture/ARCHITECTURE.md ]; then \
+		pandoc docs/architecture/ARCHITECTURE.md \
+			--from=gfm \
+			--to=html5 \
+			--standalone \
+			--embed-resources \
+			--resource-path=docs/architecture:docs:assets:. \
+			--css=docs/architecture/pdf-style.css \
+			--metadata title="sec-agent $(VERSION) — Enterprise Architecture & Security Design" \
+			-o /tmp/sec-agent-architecture.html && \
+		weasyprint /tmp/sec-agent-architecture.html docs/architecture/sec-agent-architecture.pdf && \
+		rm -f /tmp/sec-agent-architecture.html && \
+		echo "✅ Generated docs/architecture/sec-agent-architecture.pdf"; \
+	else \
+		echo "⚠️  pandoc/weasyprint or ARCHITECTURE.md missing; skipping PDF build."; \
+	fi
+
 sync:
-	@echo "=== Cleaning old packages in publish/ ==="
-	rm -rf publish/cmd publish/docs publish/internal publish/backup publish/biometrics publish/config publish/crypto publish/daemon publish/keychain publish/store publish/main.go publish/main_test.go publish/migration_test.go publish/bin
-	@echo "=== Syncing core codebase and packages to publish/ ==="
-	cp -r cmd docs internal scripts publish/
-	rm -rf publish/docs/internal publish/docs/medium_article_*
+	@echo "=== Cleaning old packages and stray binaries in publish/ ==="
+	rm -rf publish/cmd publish/docs publish/assets publish/internal publish/backup publish/biometrics publish/config publish/crypto publish/daemon publish/keychain publish/store publish/main.go publish/main_test.go publish/migration_test.go publish/bin publish/gui publish/main publish/_CodeSignature publish/.private
+	@echo "=== Syncing core codebase, docs, and public assets to publish/ ==="
+	cp -r cmd docs assets internal scripts publish/
+	rm -rf publish/docs/internal publish/docs/medium_article_* publish/docs/RFC_* publish/docs/publishing_and_development_workflows.md
 	cp -r Formula .github go.mod go.sum Makefile LICENSE README.md CHANGELOG.md .gitignore publish/
 	@echo "=== Running Privacy Audit & Sanity Build inside publish/ ==="
 	chmod +x scripts/privacy_audit.sh && ./scripts/privacy_audit.sh publish

@@ -1209,7 +1209,7 @@ func TestStdinAccidentalCommandAndPromptDetection(t *testing.T) {
 		{
 			name:          "accidental terminal prompt in stdin",
 			key:           "test/prompt-input",
-			stdin:         "dev@MacBook:~$ sec set other/key mysecretvalue\n",
+			stdin:         "arjan@MacBook:~$ sec set other/key mysecretvalue\n",
 			extraArgs:     nil,
 			expectedExit:  2,
 			expectedError: "starts with terminal prompt prefix",
