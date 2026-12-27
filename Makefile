@@ -1,6 +1,8 @@
 VERSION := v2.24.1
 BUILD_DATE := $(shell date -u +'%Y-%m-%dT%H:%M:%SZ')
+BUILD_FLAGS := -trimpath
 LDFLAGS := -ldflags "-X main.Version=$(VERSION) -X main.BuildDate=$(BUILD_DATE)"
+RELEASE_LDFLAGS := -ldflags "-s -w -X main.Version=$(VERSION) -X main.BuildDate=$(BUILD_DATE)"
 SDKROOT ?= $(shell if [ -d /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ]; then echo /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk; elif [ -d /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk ]; then echo /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk; else xcrun --show-sdk-path; fi)
 export SDKROOT
 
@@ -9,7 +11,7 @@ export SDKROOT
 all: build codesign app
 
 build:
-	go build $(LDFLAGS) -o sec-agent ./cmd/sec-agent
+	go build $(BUILD_FLAGS) $(LDFLAGS) -o sec-agent ./cmd/sec-agent
 	ln -sf sec-agent sec
 
 codesign: build
@@ -60,11 +62,13 @@ install-app: gui-app
 package:
 	@echo "=== Building Release Binaries & Tarballs for $(VERSION) ==="
 	rm -rf dist && mkdir -p dist
-	go build $(LDFLAGS) -o dist/sec-agent ./cmd/sec-agent
+	go build $(BUILD_FLAGS) $(RELEASE_LDFLAGS) -o dist/sec-agent ./cmd/sec-agent
 	codesign --force --options runtime --sign - dist/sec-agent
+	codesign --verify --strict dist/sec-agent
 	cp README.md dist/README.md
-	tar -czf dist/sec-agent_$(VERSION)_darwin_arm64.tar.gz -C dist sec-agent README.md
+	COPYFILE_DISABLE=1 tar -czf dist/sec-agent_$(VERSION)_darwin_arm64.tar.gz -C dist sec-agent README.md
 	rm -f dist/sec-agent dist/README.md
+	chmod +x scripts/privacy_audit.sh && ./scripts/privacy_audit.sh --archive dist/sec-agent_$(VERSION)_darwin_arm64.tar.gz
 	cd dist && shasum -a 256 *.tar.gz > checksums.txt
 	@echo "=== Release packages generated in dist/ ==="
 
